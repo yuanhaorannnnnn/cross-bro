@@ -18,8 +18,6 @@ python3 run.py
 
 CLI flags:
 - `--pet corgi|owl|pikachu`: choose initial pet character
-- `--demo`: start in demo simulation mode
-- `--screenshot <dir>`: render offscreen preview PNGs and exit
 
 ### Autostart with `systemd --user`
 ```bash

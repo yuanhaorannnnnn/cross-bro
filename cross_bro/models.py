@@ -8,21 +8,11 @@ from typing import Optional
 
 
 class HarnessStatus(str, Enum):
-    OFFLINE = "offline"
-    IDLE = "idle"
-    WORKING = "working"
-    WAITING = "waiting"
-    DONE = "done"
+    OFFLINE, IDLE, WORKING, WAITING, DONE = "offline", "idle", "working", "waiting", "done"
 
 
 class PetMood(str, Enum):
-    OFFLINE = "offline"
-    SLEEP = "sleep"
-    IDLE = "idle"
-    WORKING = "working"
-    WAITING = "waiting"
-    DONE = "done"
-    PAT = "pat"
+    OFFLINE, SLEEP, IDLE, WORKING, WAITING, DONE, PAT = "offline", "sleep", "idle", "working", "waiting", "done", "pat"
 
 
 @dataclass
@@ -37,9 +27,9 @@ class SessionInfo:
 
 @dataclass
 class HarnessSnapshot:
-    key: str  # "codex" | "antigravity" | "dsh"
+    key: str
     name: str
-    short_label: str  # "C" | "A" | "D"
+    short_label: str
     accent: str
     online: bool
     status: HarnessStatus
@@ -52,11 +42,8 @@ class HarnessSnapshot:
 
     @property
     def primary_session(self) -> Optional[SessionInfo]:
-        for s in self.sessions:
-            if s.status == HarnessStatus.WAITING:
-                return s
-        for s in self.sessions:
-            if s.status == HarnessStatus.WORKING:
+        for t in (HarnessStatus.WAITING, HarnessStatus.WORKING):
+            if s := next((x for x in self.sessions if x.status == t), None):
                 return s
         return self.sessions[0] if self.sessions else None
 
@@ -65,7 +52,7 @@ class HarnessSnapshot:
 class AlertEvent:
     harness_key: str
     harness_name: str
-    kind: str  # "done" | "waiting" | "info" | "pat" | "milestone"
+    kind: str
     headline: str
     detail: str
     created_at: float = field(default_factory=time.time)
@@ -80,180 +67,74 @@ class TransitionTracker:
     """Detects meaningful state transitions and session durations across polls."""
 
     def __init__(self, done_highlight_seconds: float = 20.0) -> None:
-        self._prev_status: dict[str, HarnessStatus] = {}
-        self._prev_session_status: dict[tuple[str, str], HarnessStatus] = {}
-        self._working_since: dict[tuple[str, str], float] = {}
-        self._harness_working_since: dict[str, float] = {}
+        self._prev: dict[str, HarnessStatus] = {}
+        self._prev_s: dict[tuple[str, str], HarnessStatus] = {}
+        self._since: dict[tuple[str, str], float] = {}
+        self._h_since: dict[str, float] = {}
         self._done_until: dict[str, float] = {}
-        self._done_highlight_seconds = done_highlight_seconds
-        self._initialized = False
+        self._ttl = done_highlight_seconds
+        self._init = False
 
     def reset(self) -> None:
-        self._prev_status.clear()
-        self._prev_session_status.clear()
-        self._working_since.clear()
-        self._harness_working_since.clear()
-        self._done_until.clear()
-        self._initialized = False
+        for d in (self._prev, self._prev_s, self._since, self._h_since, self._done_until):
+            d.clear()
+        self._init = False
 
-    def ingest(
-        self,
-        snapshots: list[HarnessSnapshot],
-        now: Optional[float] = None,
-    ) -> tuple[list[HarnessSnapshot], list[AlertEvent]]:
+    def ingest(self, snapshots: list[HarnessSnapshot], now: Optional[float] = None) -> tuple[list[HarnessSnapshot], list[AlertEvent]]:
         now = time.time() if now is None else now
         alerts: list[AlertEvent] = []
-
-        if not self._initialized:
-            for snap in snapshots:
-                self._prev_status[snap.key] = snap.status
-                if snap.status == HarnessStatus.WORKING:
-                    self._harness_working_since[snap.key] = now
-                for sess in snap.sessions:
-                    pkey = (snap.key, sess.session_id)
-                    self._prev_session_status[pkey] = sess.status
-                    if sess.status == HarnessStatus.WORKING:
-                        self._working_since[pkey] = now
-                if snap.status == HarnessStatus.WAITING:
-                    primary = snap.primary_session
-                    alerts.append(
-                        AlertEvent(
-                            harness_key=snap.key,
-                            harness_name=snap.name,
-                            kind="waiting",
-                            headline=f"{snap.name} 等你确认",
-                            detail=(primary.title if primary else "有会话等待输入"),
-                            created_at=now,
-                            sticky=True,
-                            session_id=(primary.session_id if primary else ""),
-                        )
-                    )
-            self._initialized = True
-            return snapshots, alerts
+        first = not self._init
+        self._init = True
 
         for snap in snapshots:
-            prev_overall = self._prev_status.get(snap.key, HarnessStatus.OFFLINE)
+            prev_all = self._prev.get(snap.key, HarnessStatus.OFFLINE)
+            if snap.status == HarnessStatus.WORKING and snap.key not in self._h_since:
+                self._h_since[snap.key] = now
 
-            if snap.status == HarnessStatus.WORKING and snap.key not in self._harness_working_since:
-                self._harness_working_since[snap.key] = now
+            done_s, wait_s = [], []
+            for s in snap.sessions:
+                pk = (snap.key, s.session_id)
+                ps = self._prev_s.get(pk)
+                if s.status == HarnessStatus.WORKING and pk not in self._since:
+                    self._since[pk] = now
+                if not first:
+                    if ps == HarnessStatus.WORKING and s.status == HarnessStatus.IDLE:
+                        done_s.append((s, max(0.0, now - self._since.pop(pk, now))))
+                    elif ps != HarnessStatus.WAITING and s.status == HarnessStatus.WAITING:
+                        wait_s.append(s)
+                if s.status != HarnessStatus.WORKING:
+                    self._since.pop(pk, None)
+                self._prev_s[pk] = s.status
 
-            finished_sessions: list[tuple[SessionInfo, float]] = []
-            new_waiting_sessions: list[SessionInfo] = []
-
-            for sess in snap.sessions:
-                pkey = (snap.key, sess.session_id)
-                prev_s = self._prev_session_status.get(pkey)
-                if sess.status == HarnessStatus.WORKING and pkey not in self._working_since:
-                    self._working_since[pkey] = now
-                if prev_s == HarnessStatus.WORKING and sess.status == HarnessStatus.IDLE:
-                    started_at = self._working_since.pop(pkey, now)
-                    finished_sessions.append((sess, max(0.0, now - started_at)))
-                elif prev_s != HarnessStatus.WAITING and sess.status == HarnessStatus.WAITING:
-                    new_waiting_sessions.append(sess)
-                elif sess.status != HarnessStatus.WORKING:
-                    self._working_since.pop(pkey, None)
-                self._prev_session_status[pkey] = sess.status
-
-            if new_waiting_sessions:
-                s = new_waiting_sessions[0]
-                alerts.append(
-                    AlertEvent(
-                        harness_key=snap.key,
-                        harness_name=snap.name,
-                        kind="waiting",
-                        headline=f"{snap.name} 需要确认",
-                        detail=s.title or "请切回去查看",
-                        created_at=now,
-                        sticky=True,
-                        session_id=s.session_id,
-                    )
-                )
-            elif prev_overall != HarnessStatus.WAITING and snap.status == HarnessStatus.WAITING:
-                primary = snap.primary_session
-                alerts.append(
-                    AlertEvent(
-                        harness_key=snap.key,
-                        harness_name=snap.name,
-                        kind="waiting",
-                        headline=f"{snap.name} 需要确认",
-                        detail=(primary.title if primary else "请切回去查看"),
-                        created_at=now,
-                        sticky=True,
-                        session_id=(primary.session_id if primary else ""),
-                    )
-                )
-
-            if finished_sessions:
-                s, dur = finished_sessions[0]
-                self._done_until[snap.key] = now + self._done_highlight_seconds
-                alerts.append(
-                    AlertEvent(
-                        harness_key=snap.key,
-                        harness_name=snap.name,
-                        kind="done",
-                        headline=f"{snap.name} 完成啦",
-                        detail=s.title or "刚刚结束一轮任务",
-                        created_at=now,
-                        sticky=False,
-                        session_id=s.session_id,
-                        duration_sec=dur,
-                    )
-                )
-            elif prev_overall == HarnessStatus.WORKING and snap.status == HarnessStatus.IDLE:
-                primary = snap.primary_session
-                dur = max(0.0, now - self._harness_working_since.pop(snap.key, now))
-                self._done_until[snap.key] = now + self._done_highlight_seconds
-                alerts.append(
-                    AlertEvent(
-                        harness_key=snap.key,
-                        harness_name=snap.name,
-                        kind="done",
-                        headline=f"{snap.name} 完成啦",
-                        detail=(primary.title if primary else "刚刚结束一轮任务"),
-                        created_at=now,
-                        sticky=False,
-                        session_id=(primary.session_id if primary else ""),
-                        duration_sec=dur,
-                    )
-                )
+            p = snap.primary_session
+            if (first and snap.status == HarnessStatus.WAITING) or (not first and (wait_s or (prev_all != HarnessStatus.WAITING and snap.status == HarnessStatus.WAITING))):
+                s = wait_s[0] if wait_s else p
+                alerts.append(AlertEvent(snap.key, snap.name, "waiting", f"{snap.name} {'等你确认' if first else '需要确认'}", (s.title if s else "") or "请切回去查看", now, sticky=True, session_id=s.session_id if s else ""))
+            if not first and (done_s or (prev_all == HarnessStatus.WORKING and snap.status == HarnessStatus.IDLE)):
+                s, dur = done_s[0] if done_s else (p, max(0.0, now - self._h_since.pop(snap.key, now)))
+                self._done_until[snap.key] = now + self._ttl
+                alerts.append(AlertEvent(snap.key, snap.name, "done", f"{snap.name} 完成啦", (s.title if s else "") or "刚刚结束一轮任务", now, session_id=s.session_id if s else "", duration_sec=dur))
 
             if snap.status != HarnessStatus.WORKING:
-                self._harness_working_since.pop(snap.key, None)
-
-            self._prev_status[snap.key] = snap.status
-
+                self._h_since.pop(snap.key, None)
+            self._prev[snap.key] = snap.status
             if snap.status == HarnessStatus.IDLE and now < self._done_until.get(snap.key, 0.0):
                 snap.status = HarnessStatus.DONE
-
         return snapshots, alerts
 
 
 def compute_pet_mood(snapshots: list[HarnessSnapshot], idle_seconds: float, patting: bool = False) -> PetMood:
     if patting:
         return PetMood.PAT
-    statuses = [s.status for s in snapshots]
-    if HarnessStatus.WAITING in statuses:
-        return PetMood.WAITING
-    if HarnessStatus.DONE in statuses:
-        return PetMood.DONE
-    if HarnessStatus.WORKING in statuses:
-        return PetMood.WORKING
-    if all(st == HarnessStatus.OFFLINE for st in statuses):
-        return PetMood.OFFLINE
-    if idle_seconds >= 90.0:
-        return PetMood.SLEEP
-    return PetMood.IDLE
+    sts = {s.status for s in snapshots}
+    for st, md in ((HarnessStatus.WAITING, PetMood.WAITING), (HarnessStatus.DONE, PetMood.DONE), (HarnessStatus.WORKING, PetMood.WORKING)):
+        if st in sts:
+            return md
+    return PetMood.OFFLINE if sts <= {HarnessStatus.OFFLINE} else (PetMood.SLEEP if idle_seconds >= 90.0 else PetMood.IDLE)
 
 
 def format_relative_time(ts: float, now: Optional[float] = None) -> str:
     if not ts or ts <= 0:
         return "—"
-    now = time.time() if now is None else now
-    diff = max(0.0, now - ts)
-    if diff < 45:
-        return "刚刚"
-    if diff < 3600:
-        return f"{int(diff // 60)}m 前"
-    if diff < 86400:
-        return f"{int(diff // 3600)}h 前"
-    return f"{int(diff // 86400)}d 前"
+    d = max(0.0, (time.time() if now is None else now) - ts)
+    return "刚刚" if d < 45 else (f"{int(d // 60)}m 前" if d < 3600 else (f"{int(d // 3600)}h 前" if d < 86400 else f"{int(d // 86400)}d 前"))

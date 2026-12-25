@@ -3,11 +3,11 @@
 > Package: 0.2.0 | License: LicenseRef-MITNC-1.0 | Host: Linux X11 | Deps: Python 3.10+, PyQt5, libX11, optional wmctrl, paplay/pw-play/aplay
 
 ## Install & Verify
-- Run locally: `python3 run.py [--pet corgi|owl|pikachu] [--demo]`
+- Run locally: `python3 run.py [--pet corgi|owl|pikachu]`
 - Autostart service: `./scripts/install-systemd.sh [/path/to/python3]` -> `~/.config/systemd/user/cross-bro.service` (`WantedBy=graphical-session.target`)
 - Uninstall service: `./scripts/uninstall-systemd.sh`
 - Tests: `python3 -m unittest discover -s tests -v`
-- Offscreen preview render: `python3 run.py --screenshot <out_dir>`
+- Showcase asset generator: `python3 scripts/generate-assets.py`
 
 ## Read-Only Probe Sources & Session Jump
 - Codex Desktop: `~/.codex/state_5.sqlite` (`?mode=ro`) + top 15 unarchived rollouts; jumps via `codex://threads/<tid>` (or local `codex-mentions/jump.py` when present).

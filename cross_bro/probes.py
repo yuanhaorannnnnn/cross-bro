@@ -1,532 +1,329 @@
-"""Read-only local status probes for Codex Desktop, Antigravity Desktop, and DSH Web."""
+"""High-speed read-only local probes for Codex Desktop, Antigravity Desktop, and DSH Web."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 import json
 import os
 from pathlib import Path
 import sqlite3
-import subprocess
 import time
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import unquote, urlparse
 
 from .models import HarnessSnapshot, HarnessStatus, SessionInfo
 
+HOME = Path.home()
+CODEX_DB = HOME / ".codex" / "state_5.sqlite"
+AGY_DB = HOME / ".gemini" / "antigravity" / "conversation_summaries.db"
+AGY_BRAIN = HOME / ".gemini" / "antigravity" / "brain"
+DSH_DIR = HOME / ".dsh" / "storages" / "session_projcache" / "sessions"
+DSH_AR = HOME / ".dsh" / "storages" / "session_auto_resume.json"
 
-def _process_running(patterns: list[str]) -> bool:
-    """Read-only process check via /proc (fast, no subprocess spawn)."""
-    proc_root = Path("/proc")
+PROCS = {"codex": (b"/chatgpt/resources/codex", b"/chatgpt/ChatGPT", b"codex app-server"), "antigravity": (b"override_ide_name antigravity", b"/antigravity"), "dsh": (b"@deepseek-ai/dsh", b".bin/dsh web", b"dsh web")}
+_WAIT_EV = {"request_user_input", "exec_approval_request", "apply_patch_approval_request", "approval_request", "elicitation_request"}
+_DONE_EV = {"task_complete", "turn_aborted", "turn_complete"}
+_ACT_EV = {"task_started": "运行中", "agent_reasoning": "思考中", "agent_message": "运行中", "exec_command_begin": "执行命令中", "mcp_tool_call_begin": "调用工具中", "web_search_begin": "运行中"}
+_ACT_RESP = {"function_call": "调用工具中", "custom_tool_call": "调用工具中", "function_call_output": "运行中", "custom_tool_call_output": "运行中", "reasoning": "思考中", "message": "运行中"}
+
+
+def _fp(p: str | Path) -> tuple[int, int, int] | None:
     try:
-        for entry in proc_root.iterdir():
-            if not entry.name.isdigit():
-                continue
-            try:
-                raw = (entry / "cmdline").read_bytes()
-            except OSError:
-                continue
-            if not raw:
-                continue
-            cmd = raw.replace(b"\x00", b" ").decode("utf-8", errors="ignore")
-            for pat in patterns:
-                if pat in cmd:
-                    return True
+        st = os.stat(p)
+        return (st.st_mtime_ns, st.st_size, st.st_ino)
     except OSError:
-        pass
-    return False
+        return None
 
 
-def _clean_title(text: str, fallback: str = "未命名会话", max_len: int = 44) -> str:
-    cleaned = " ".join((text or "").strip().split())
-    if not cleaned:
-        return fallback
-    if len(cleaned) > max_len:
-        return cleaned[: max_len - 1] + "…"
-    return cleaned
-
-
-def _short_workspace(raw: str) -> str:
-    if not raw:
-        return ""
-    val = raw.strip()
-    if val.startswith("file://"):
-        val = unquote(urlparse(val).path)
-    p = Path(val)
-    return p.name or val
-
-
-def _parse_iso_ts(value: Any) -> float:
-    if isinstance(value, (int, float)):
-        # Handle milliseconds vs seconds
-        return value / 1000.0 if value > 1e12 else float(value)
-    if not isinstance(value, str) or not value.strip():
-        return 0.0
-    txt = value.strip()
-    # Trim nanoseconds to microseconds for Python fromisoformat
-    if "." in txt:
-        head, tail = txt.split(".", 1)
-        frac = ""
-        tz = ""
-        for idx, ch in enumerate(tail):
-            if not ch.isdigit():
-                frac = tail[:idx]
-                tz = tail[idx:]
-                break
-        else:
-            frac = tail
-        txt = f"{head}.{frac[:6]}{tz}"
-    if txt.endswith("Z"):
-        txt = txt[:-1] + "+00:00"
+def _cmdline(pid: int) -> bytes:
     try:
-        return datetime.fromisoformat(txt).timestamp()
+        fd = os.open(f"/proc/{pid}/cmdline", os.O_RDONLY)
+        try:
+            return os.read(fd, 512).replace(b"\x00", b" ")
+        finally:
+            os.close(fd)
+    except OSError:
+        return b""
+
+
+class _Cache:
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        for _, con in getattr(self, "conns", {}).values():
+            try:
+                con.close()
+            except Exception:
+                pass
+        self.pids, self.scan_at, self.conns, self.tail = {}, 0.0, {}, {}
+        self.dsh_dir_mt, self.dsh_paths, self.dsh_sess, self.dsh_ar_fp, self.dsh_ar, self.snaps = -1, [], {}, None, {}, {}
+
+    def online(self, keys: tuple[str, ...] = ("codex", "antigravity", "dsh")) -> dict[str, bool]:
+        out, miss = {}, []
+        for k in keys:
+            pid = self.pids.get(k)
+            if pid and (cmd := _cmdline(pid)) and any(p in cmd for p in PROCS[k]):
+                out[k] = True
+            else:
+                self.pids.pop(k, None)
+                miss.append(k)
+        if miss:
+            now_m = time.monotonic()
+            if self.scan_at == 0.0 or now_m - self.scan_at >= 2.0:
+                self.scan_at, rem = now_m, set(miss)
+                try:
+                    with os.scandir("/proc") as it:
+                        for e in it:
+                            if not e.name.isdigit() or not (cmd := _cmdline(int(e.name))):
+                                continue
+                            for k in list(rem):
+                                if any(p in cmd for p in PROCS[k]):
+                                    self.pids[k], out[k] = int(e.name), True
+                                    rem.discard(k)
+                            if not rem:
+                                break
+                except OSError:
+                    pass
+            for k in miss:
+                out.setdefault(k, False)
+        return out
+
+    def db(self, key: str, path: Path, ino: int) -> sqlite3.Connection:
+        if (c := self.conns.get(key)) and c[0] == ino:
+            return c[1]
+        if c:
+            try:
+                c[1].close()
+            except Exception:
+                pass
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=0.8, check_same_thread=False)
+        self.conns[key] = (ino, con)
+        return con
+
+
+_C = _Cache()
+reset_probe_cache = _C.reset
+
+
+def _title(s: str, fb: str, n: int = 44) -> str:
+    t = " ".join((s or "").split())
+    return fb if not t else (t[: n - 1] + "…" if len(t) > n else t)
+
+
+def _ws(raw: str) -> str:
+    v = (raw or "").strip()
+    if v.startswith("file://"):
+        v = unquote(urlparse(v).path)
+    return os.path.basename(v.rstrip("/")) or v if v else ""
+
+
+def _ts(val: Any) -> float:
+    if isinstance(val, (int, float)):
+        return val / 1000.0 if val > 1e12 else float(val)
+    if not isinstance(val, str) or not (t := val.strip()):
+        return 0.0
+    if "." in t:
+        h, tail = t.split(".", 1)
+        i = next((idx for idx, ch in enumerate(tail) if not ch.isdigit()), len(tail))
+        t = f"{h}.{tail[:min(i, 6)]}{tail[i:]}"
+    try:
+        return datetime.fromisoformat(t[:-1] + "+00:00" if t.endswith("Z") else t).timestamp()
     except ValueError:
         return 0.0
 
 
-def _read_tail_lines(path: Path, max_bytes: int = 32768) -> list[str]:
+def _rev_jsonl(p: str, n: int):
     try:
-        size = path.stat().st_size
-        with path.open("rb") as fh:
-            if size > max_bytes:
-                fh.seek(size - max_bytes)
-            chunk = fh.read()
-        text = chunk.decode("utf-8", errors="ignore")
-        lines = text.splitlines()
-        if size > max_bytes and len(lines) > 1:
-            lines = lines[1:]
-        return lines
+        with open(p, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            sz = fh.tell()
+            if sz > n:
+                fh.seek(sz - n)
+            ls = fh.read().decode("utf-8", errors="ignore").splitlines()
     except OSError:
-        return []
+        return
+    for ln in reversed(ls[1:] if sz > n and len(ls) > 1 else ls):
+        if ln.strip():
+            try:
+                yield json.loads(ln)
+            except json.JSONDecodeError:
+                pass
 
 
-def _infer_codex_rollout_status(rollout_path: Path, now: float) -> tuple[HarnessStatus, str]:
-    if not rollout_path or not rollout_path.exists():
-        return HarnessStatus.IDLE, ""
-    try:
-        mtime = rollout_path.stat().st_mtime
-    except OSError:
-        return HarnessStatus.IDLE, ""
-
-    # Skip reading old rollouts that haven't moved in over 24 hours
-    if (now - mtime) > 86400:
-        return HarnessStatus.IDLE, ""
-
-    lines = _read_tail_lines(rollout_path, max_bytes=40000)
-    last_significant: str | None = None
-    last_detail = ""
-    waiting_types = {
-        "request_user_input",
-        "exec_approval_request",
-        "apply_patch_approval_request",
-        "approval_request",
-        "elicitation_request",
-    }
-    done_types = {"task_complete", "turn_aborted", "turn_complete"}
-    active_event_types = {
-        "task_started",
-        "agent_reasoning",
-        "agent_message",
-        "exec_command_begin",
-        "mcp_tool_call_begin",
-        "web_search_begin",
-    }
-    active_response_types = {
-        "function_call",
-        "function_call_output",
-        "custom_tool_call",
-        "custom_tool_call_output",
-        "reasoning",
-        "message",
-    }
-
-    for ln in reversed(lines):
-        if not ln.strip():
-            continue
-        try:
-            obj = json.loads(ln)
-        except json.JSONDecodeError:
-            continue
-        ev_type = obj.get("type")
-        payload = obj.get("payload") if isinstance(obj.get("payload"), dict) else {}
-        ptype = payload.get("type")
-
-        if ptype in waiting_types or ev_type in waiting_types:
-            last_significant = "waiting"
-            last_detail = "等待审批或输入"
-            break
-        if ptype in done_types or ev_type in done_types:
-            last_significant = "idle"
-            break
-        if ev_type == "event_msg" and ptype in active_event_types:
-            last_significant = "working"
-            if ptype == "exec_command_begin":
-                last_detail = "执行命令中"
-            elif ptype == "mcp_tool_call_begin":
-                last_detail = "调用工具中"
-            elif ptype == "agent_reasoning":
-                last_detail = "思考中"
-            else:
-                last_detail = "运行中"
-            break
-        if ev_type == "response_item" and ptype in active_response_types:
-            # Skip pure user-role messages; an open turn has task_started/assistant/tool items
-            if ptype == "message" and payload.get("role") == "user":
-                continue
-            last_significant = "working"
-            if ptype in ("function_call", "custom_tool_call"):
-                last_detail = "调用工具中"
-            elif ptype == "reasoning":
-                last_detail = "思考中"
-            else:
-                last_detail = "运行中"
-            break
-
-    if last_significant == "waiting":
-        return HarnessStatus.WAITING, last_detail
-    if last_significant == "working":
-        return HarnessStatus.WORKING, last_detail
-    return HarnessStatus.IDLE, ""
+def _mk(key: str, name: str, short: str, acc: str, online: bool, sess: list[SessionInfo], hint: str, err: str, now: float) -> HarnessSnapshot:
+    w, a = sum(s.status == HarnessStatus.WAITING for s in sess), sum(s.status == HarnessStatus.WORKING for s in sess)
+    st = HarnessStatus.OFFLINE if not online else (HarnessStatus.WAITING if w else (HarnessStatus.WORKING if a else HarnessStatus.IDLE))
+    return HarnessSnapshot(key, name, short, acc, online, st, a, w, sess, hint, err, now)
 
 
-def probe_codex(limit: int = 15) -> HarnessSnapshot:
+def _sqlite_probe(key: str, name: str, short: str, acc: str, hint: str, db_path: Path, sql: str, limit: int, row_fn: Callable, _online: bool | None) -> HarnessSnapshot:
     now = time.time()
-    online = _process_running(["/chatgpt/resources/codex", "/chatgpt/ChatGPT", "codex app-server"])
-    db_path = Path.home() / ".codex" / "state_5.sqlite"
-    sessions: list[SessionInfo] = []
-    err = ""
-
-    if db_path.exists():
-        con = None
+    online = _C.online((key,))[key] if _online is None else _online
+    db_fp, wal_fp = _fp(db_path), _fp(f"{db_path}-wal")
+    if (c := _C.snaps.get(key)) and c[0][:3] == (online, db_fp, wal_fp) and all(_fp(p) == fp for p, fp in zip(c[0][3], c[0][4])):
+        return replace(c[1], polled_at=now)
+    sess, tp, tf, err = [], [], [], ""
+    if db_fp:
         try:
-            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=0.8)
-            rows = con.execute(
-                """
-                SELECT id, title, name, preview, cwd, updated_at, rollout_path, model
-                FROM threads
-                WHERE archived = 0
-                ORDER BY updated_at DESC
-                LIMIT ?
-                """,
-                (limit,),
-            ).fetchall()
-            for row in rows:
-                tid, title, name, preview, cwd, updated_at, rollout_path, model = row
-                display = _clean_title(name or title or preview or "", fallback=f"Thread {str(tid)[:8]}")
-                rp = Path(rollout_path) if rollout_path else None
-                st = HarnessStatus.IDLE
-                detail = model or ""
-                if online and rp:
-                    inferred, inf_detail = _infer_codex_rollout_status(rp, now)
-                    st = inferred
-                    if inf_detail:
-                        detail = inf_detail
-                ts = _parse_iso_ts(updated_at)
-                if rp and rp.exists():
-                    try:
-                        ts = max(ts, rp.stat().st_mtime)
-                    except OSError:
-                        pass
-                sessions.append(
-                    SessionInfo(
-                        session_id=str(tid),
-                        title=display,
-                        status=st,
-                        workspace=_short_workspace(cwd or ""),
-                        updated_at=ts,
-                        detail=detail,
-                    )
-                )
+            for row in _C.db(key, db_path, db_fp[2]).execute(sql, (limit,)):
+                sess.append(row_fn(row, online, now, tp, tf))
         except Exception as exc:
             err = str(exc)
-        finally:
-            if con is not None:
-                try:
-                    con.close()
-                except Exception:
-                    pass
-
-    waiting_count = sum(1 for s in sessions if s.status == HarnessStatus.WAITING)
-    active_count = sum(1 for s in sessions if s.status == HarnessStatus.WORKING)
-
-    if not online:
-        overall = HarnessStatus.OFFLINE
-    elif waiting_count > 0:
-        overall = HarnessStatus.WAITING
-    elif active_count > 0:
-        overall = HarnessStatus.WORKING
-    else:
-        overall = HarnessStatus.IDLE
-
-    return HarnessSnapshot(
-        key="codex",
-        name="Codex Desktop",
-        short_label="C",
-        accent="#4FD1C5",
-        online=online,
-        status=overall,
-        active_count=active_count,
-        waiting_count=waiting_count,
-        sessions=sessions,
-        source_hint="state_5.sqlite + rollout",
-        error=err,
-        polled_at=now,
-    )
+            _C.conns.pop(key, None)
+    snap = _mk(key, name, short, acc, online, sess, hint, err, now)
+    _C.snaps[key] = ((online, db_fp, wal_fp, tuple(tp), tuple(tf)), snap)
+    return replace(snap, polled_at=now)
 
 
-def _check_agy_waiting(conversation_id: str) -> tuple[bool, str]:
-    """Inspect latest compact transcript line for pending ask_question / user wait."""
-    log_path = (
-        Path.home()
-        / ".gemini"
-        / "antigravity"
-        / "brain"
-        / conversation_id
-        / ".system_generated"
-        / "logs"
-        / "transcript.jsonl"
-    )
-    if not log_path.exists():
-        return False, ""
-    lines = _read_tail_lines(log_path, max_bytes=16384)
-    for ln in reversed(lines):
-        if not ln.strip():
-            continue
-        try:
-            obj = json.loads(ln)
-        except json.JSONDecodeError:
-            continue
-        status = str(obj.get("status") or "").upper()
-        if "WAITING" in status or "APPROVAL" in status:
-            return True, "等待确认"
-        ev_type = str(obj.get("type") or "")
-        if ev_type == "USER_INPUT" or status == "DONE":
-            return False, ""
-        tool_calls = obj.get("tool_calls")
-        if isinstance(tool_calls, list):
-            for tc in tool_calls:
-                name = str(tc.get("name") or "")
-                if name == "ask_question":
-                    return True, "等待你回答问题"
+def _codex_tail(rp: str, now: float) -> tuple[HarnessStatus, str, float]:
+    if not (fp := _fp(rp)):
+        return HarnessStatus.IDLE, "", 0.0
+    mt = fp[0] / 1e9
+    if now - mt > 86400:
+        return HarnessStatus.IDLE, "", mt
+    if (c := _C.tail.get(rp)) and c[0] == fp:
+        return c[1][0], c[1][1], mt
+    st, d = HarnessStatus.IDLE, ""
+    for o in _rev_jsonl(rp, 40000):
+        ev, pl = o.get("type"), o.get("payload") if isinstance(o.get("payload"), dict) else {}
+        pt = pl.get("type")
+        if pt in _WAIT_EV or ev in _WAIT_EV:
+            st, d = HarnessStatus.WAITING, "等待审批或输入"
+            break
+        if pt in _DONE_EV or ev in _DONE_EV:
+            break
+        if ev == "event_msg" and pt in _ACT_EV:
+            st, d = HarnessStatus.WORKING, _ACT_EV[pt]
+            break
+        if ev == "response_item" and pt in _ACT_RESP and not (pt == "message" and pl.get("role") == "user"):
+            st, d = HarnessStatus.WORKING, _ACT_RESP[pt]
+            break
+    _C.tail[rp] = (fp, (st, d))
+    return st, d, mt
+
+
+def _codex_row(row, online: bool, now: float, tp: list, tf: list) -> SessionInfo:
+    tid, title, name, prev, cwd, upd, rp, model = row
+    st, det, ts = HarnessStatus.IDLE, model or "", _ts(upd)
+    if rp:
+        if (rfp := _fp(rp)) and now - rfp[0] / 1e9 <= 86400:
+            tp.append(rp)
+            tf.append(rfp)
+        if online:
+            st, inf, rmt = _codex_tail(rp, now)
+            det, ts = inf or det, max(ts, rmt)
+        elif rfp:
+            ts = max(ts, rfp[0] / 1e9)
+    return SessionInfo(str(tid), _title(name or title or prev or "", f"Thread {str(tid)[:8]}"), st, _ws(cwd or ""), ts, det)
+
+
+def probe_codex(limit: int = 15, _online: bool | None = None) -> HarnessSnapshot:
+    return _sqlite_probe("codex", "Codex Desktop", "C", "#4FD1C5", "state_5.sqlite + rollout", CODEX_DB, "SELECT id,title,name,preview,cwd,updated_at,rollout_path,model FROM threads WHERE archived=0 ORDER BY updated_at DESC LIMIT ?", limit, _codex_row, _online)
+
+
+def _agy_wait(lp: str) -> tuple[bool, str, tuple[int, int, int] | None]:
+    if not (fp := _fp(lp)):
+        return False, "", None
+    if (c := _C.tail.get(lp)) and c[0] == fp:
+        return c[1][0], c[1][1], fp
+    res = (False, "")
+    for o in _rev_jsonl(lp, 16384):
+        st = str(o.get("status") or "").upper()
+        if "WAITING" in st or "APPROVAL" in st:
+            res = (True, "等待确认")
+        elif str(o.get("type") or "") != "USER_INPUT" and st != "DONE" and any(isinstance(tc, dict) and tc.get("name") == "ask_question" for tc in (o.get("tool_calls") or [])):
+            res = (True, "等待你回答问题")
         break
-    return False, ""
+    _C.tail[lp] = (fp, res)
+    return res[0], res[1], fp
 
 
-def probe_antigravity(limit: int = 20) -> HarnessSnapshot:
-    now = time.time()
-    online = _process_running(["override_ide_name antigravity", "/antigravity"])
-    db_path = Path.home() / ".gemini" / "antigravity" / "conversation_summaries.db"
-    sessions: list[SessionInfo] = []
-    err = ""
-
-    if db_path.exists():
-        con = None
+def _agy_row(row, online: bool, _now: float, tp: list, tf: list) -> SessionInfo:
+    cid, title, prev, raw_st, nfi, mt_s, wsu = row
+    ru, st, det, ws = str(raw_st or "").upper(), HarnessStatus.IDLE, "", ""
+    if online and ("WAITING" in ru or "APPROVAL" in ru):
+        st, det = HarnessStatus.WAITING, "等待审批"
+    elif online and ("RUNNING" in ru or bool(nfi)):
+        lp = str(AGY_BRAIN / str(cid) / ".system_generated" / "logs" / "transcript.jsonl")
+        iw, wd, tfp = _agy_wait(lp)
+        tp.append(lp)
+        tf.append(tfp)
+        st, det = (HarnessStatus.WAITING, wd) if iw else (HarnessStatus.WORKING, "运行中")
+    if wsu:
         try:
-            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=0.8)
-            rows = con.execute(
-                """
-                SELECT conversation_id, title, preview, status, not_fully_idle,
-                       last_modified_time, workspace_uris
-                FROM conversation_summaries
-                WHERE (parent_conversation_id IS NULL OR parent_conversation_id = '')
-                  AND (killed IS NULL OR killed = 0)
-                ORDER BY last_modified_time DESC
-                LIMIT ?
-                """,
-                (limit,),
-            ).fetchall()
-            for row in rows:
-                cid, title, preview, raw_status, not_fully_idle, mtime_str, ws_uris = row
-                raw_upper = str(raw_status or "").upper()
-                detail = ""
-                if not online:
-                    st = HarnessStatus.IDLE
-                elif "WAITING" in raw_upper or "APPROVAL" in raw_upper:
-                    st = HarnessStatus.WAITING
-                    detail = "等待审批"
-                elif "RUNNING" in raw_upper or bool(not_fully_idle):
-                    is_wait, wait_detail = _check_agy_waiting(str(cid))
-                    if is_wait:
-                        st = HarnessStatus.WAITING
-                        detail = wait_detail
-                    else:
-                        st = HarnessStatus.WORKING
-                        detail = "运行中"
-                else:
-                    st = HarnessStatus.IDLE
-
-                ws_name = ""
-                if ws_uris:
-                    try:
-                        parsed = json.loads(ws_uris) if isinstance(ws_uris, str) and ws_uris.startswith("[") else [ws_uris]
-                        if parsed:
-                            ws_name = _short_workspace(str(parsed[0]))
-                    except Exception:
-                        ws_name = _short_workspace(str(ws_uris))
-
-                sessions.append(
-                    SessionInfo(
-                        session_id=str(cid),
-                        title=_clean_title(title or preview or "", fallback=f"Chat {str(cid)[:8]}"),
-                        status=st,
-                        workspace=ws_name,
-                        updated_at=_parse_iso_ts(mtime_str),
-                        detail=detail,
-                    )
-                )
-        except Exception as exc:
-            err = str(exc)
-        finally:
-            if con is not None:
-                try:
-                    con.close()
-                except Exception:
-                    pass
-
-    waiting_count = sum(1 for s in sessions if s.status == HarnessStatus.WAITING)
-    active_count = sum(1 for s in sessions if s.status == HarnessStatus.WORKING)
-
-    if not online:
-        overall = HarnessStatus.OFFLINE
-    elif waiting_count > 0:
-        overall = HarnessStatus.WAITING
-    elif active_count > 0:
-        overall = HarnessStatus.WORKING
-    else:
-        overall = HarnessStatus.IDLE
-
-    return HarnessSnapshot(
-        key="antigravity",
-        name="Antigravity",
-        short_label="A",
-        accent="#7AA2F7",
-        online=online,
-        status=overall,
-        active_count=active_count,
-        waiting_count=waiting_count,
-        sessions=sessions,
-        source_hint="conversation_summaries.db",
-        error=err,
-        polled_at=now,
-    )
-
-
-def probe_dsh(limit: int = 20) -> HarnessSnapshot:
-    now = time.time()
-    online = _process_running(["@deepseek-ai/dsh", ".bin/dsh web", "dsh web"])
-    proj_dir = Path.home() / ".dsh" / "storages" / "session_projcache" / "sessions"
-    auto_resume_path = Path.home() / ".dsh" / "storages" / "session_auto_resume.json"
-    sessions: list[SessionInfo] = []
-    err = ""
-
-    running_map: dict[str, dict] = {}
-    if auto_resume_path.exists():
-        try:
-            ar = json.loads(auto_resume_path.read_text(encoding="utf-8"))
-            running_map = (ar.get("tables") or {}).get("running") or {}
+            p = json.loads(wsu) if isinstance(wsu, str) and wsu.startswith("[") else [wsu]
+            ws = _ws(str(p[0])) if p else ""
         except Exception:
-            running_map = {}
+            ws = _ws(str(wsu))
+    return SessionInfo(str(cid), _title(title or prev or "", f"Chat {str(cid)[:8]}"), st, ws, _ts(mt_s), det)
 
-    if proj_dir.exists():
+
+def probe_antigravity(limit: int = 20, _online: bool | None = None) -> HarnessSnapshot:
+    return _sqlite_probe("antigravity", "Antigravity", "A", "#7AA2F7", "conversation_summaries.db", AGY_DB, "SELECT conversation_id,title,preview,status,not_fully_idle,last_modified_time,workspace_uris FROM conversation_summaries WHERE (parent_conversation_id IS NULL OR parent_conversation_id='') AND (killed IS NULL OR killed=0) ORDER BY last_modified_time DESC LIMIT ?", limit, _agy_row, _online)
+
+
+def probe_dsh(limit: int = 20, _online: bool | None = None) -> HarnessSnapshot:
+    now = time.time()
+    online = _C.online(("dsh",))["dsh"] if _online is None else _online
+    dir_fp, ar_fp = _fp(DSH_DIR), _fp(DSH_AR)
+    if ar_fp != _C.dsh_ar_fp:
+        _C.dsh_ar_fp = ar_fp
+        _C.dsh_sess.clear()
         try:
-            candidates = sorted(
-                (p for p in proj_dir.iterdir() if p.suffix == ".json"),
-                key=lambda p: p.stat().st_mtime,
-                reverse=True,
-            )[:limit]
-            for fp in candidates:
-                sid = fp.stem
-                try:
-                    raw = json.loads(fp.read_text(encoding="utf-8"))
-                except Exception:
-                    continue
-                rec = raw.get("record") or {}
-                ident = rec.get("identity") or {}
-                rows = rec.get("rows") or {}
+            _C.dsh_ar = (json.loads(DSH_AR.read_text(encoding="utf-8")).get("tables") or {}).get("running") or {} if ar_fp else {}
+        except Exception:
+            _C.dsh_ar = {}
+    if dir_fp and dir_fp[0] != _C.dsh_dir_mt:
+        _C.dsh_dir_mt = dir_fp[0]
+        try:
+            with os.scandir(DSH_DIR) as it:
+                _C.dsh_paths = [p for _, p in sorted(((e.stat().st_mtime_ns, e.path) for e in it if e.name.endswith(".json")), reverse=True)[:limit]]
+        except OSError:
+            _C.dsh_paths = []
+    elif not dir_fp:
+        _C.dsh_paths = []
 
-                title_val = (rows.get("title") or {}).get("val")
-                if not title_val:
-                    title_val = ((rows.get("titleSnapshot") or {}).get("val") or {}).get("title")
-                if not title_val and sid in running_map:
-                    title_val = running_map[sid].get("title")
+    fps = tuple(_fp(p) for p in _C.dsh_paths)
+    key = (online, ar_fp, tuple(_C.dsh_paths), fps)
+    if (c := _C.snaps.get("dsh")) and c[0] == key:
+        return replace(c[1], polled_at=now)
 
-                cwd = (rows.get("workingDirectory") or {}).get("val") or ident.get("cwd") or ""
-                tb = (rows.get("turnBoundary") or {}).get("val") or {}
-                stats = (rows.get("sessionStats") or {}).get("val") or {}
-                uq = ((rows.get("userQuestions") or {}).get("val") or {}).get("questions") or {}
-                ac = (rows.get("actionCards") or {}).get("val") or {}
-                ar_turn = (rows.get("sessionAutoResumeTurn") or {}).get("val") or {}
-                time_ctx = (rows.get("timeContext") or {}).get("val") or {}
+    sess: list[SessionInfo] = []
+    for p, fp in zip(_C.dsh_paths, fps):
+        if not fp:
+            continue
+        if online and (sc := _C.dsh_sess.get(p)) and sc[0] == fp:
+            sess.append(sc[1])
+            continue
+        sid = os.path.basename(p)[:-5]
+        try:
+            rec = json.loads(Path(p).read_text(encoding="utf-8")).get("record") or {}
+        except Exception:
+            continue
+        rows = rec.get("rows") or {}
+        g = lambda k: (rows.get(k) or {}).get("val")
+        title = g("title") or (g("titleSnapshot") or {}).get("title") or (_C.dsh_ar.get(sid) or {}).get("title") or ""
+        cwd = g("workingDirectory") or (rec.get("identity") or {}).get("cwd") or ""
+        tb, stats, ac, art, tctx = g("turnBoundary") or {}, g("sessionStats") or {}, g("actionCards") or {}, g("sessionAutoResumeTurn") or {}, g("timeContext") or {}
+        mt, fresh, st, det = fp[0] / 1e9, (now - fp[0] / 1e9) < 86400, HarnessStatus.IDLE, ""
+        if online and fresh and (((g("userQuestions") or {}).get("questions") or {}).get("active") or ac.get("pendingStatus")):
+            st, det = HarnessStatus.WAITING, "等待提问/卡片确认"
+        elif online and fresh and (tb.get("openTurnStartSeq") is not None or stats.get("openStep") is not None or stats.get("pendingCalls") or art.get("latestTurn") not in (None, "ended", "idle") or sid in _C.dsh_ar):
+            st, det = HarnessStatus.WORKING, "等待工具完成" if (stats.get("pendingCalls") and stats.get("openStep") is None) else "运行中"
+        elif online:
+            det = ((g("modelSelection") or {}).get("lastUsed") or {}).get("model") or ""
+        info = SessionInfo(sid, _title(str(title), f"DSH {sid[:12]}"), st, _ws(str(cwd)), max(mt, _ts(tctx.get("lastMessageTime"))), det)
+        if online:
+            _C.dsh_sess[p] = (fp, info)
+        sess.append(info)
 
-                mtime = fp.stat().st_mtime
-                last_ts = max(mtime, _parse_iso_ts(time_ctx.get("lastMessageTime")))
-
-                age = max(0.0, now - mtime)
-                active_questions = uq.get("active") or []
-                pending_cards = ac.get("pendingStatus") or {}
-                open_turn = tb.get("openTurnStartSeq") is not None
-                open_step = stats.get("openStep") is not None
-                pending_calls = bool(stats.get("pendingCalls"))
-                not_ended = ar_turn.get("latestTurn") not in (None, "ended", "idle")
-                in_auto_resume = sid in running_map
-                within_active_window = age < 86400  # match DSH sidebar active sessions up to 24h
-
-                detail = ""
-                if not online:
-                    st = HarnessStatus.IDLE
-                elif (active_questions or pending_cards) and within_active_window:
-                    st = HarnessStatus.WAITING
-                    detail = "等待提问/卡片确认"
-                elif within_active_window and (open_turn or open_step or pending_calls or not_ended or in_auto_resume):
-                    st = HarnessStatus.WORKING
-                    if pending_calls and not open_step:
-                        detail = "等待工具完成"
-                    else:
-                        detail = "运行中"
-                else:
-                    st = HarnessStatus.IDLE
-                    model_info = ((rows.get("modelSelection") or {}).get("val") or {}).get("lastUsed") or {}
-                    detail = model_info.get("model") or ""
-
-                sessions.append(
-                    SessionInfo(
-                        session_id=sid,
-                        title=_clean_title(str(title_val or ""), fallback=f"DSH {sid[:12]}"),
-                        status=st,
-                        workspace=_short_workspace(str(cwd)),
-                        updated_at=last_ts,
-                        detail=detail,
-                    )
-                )
-        except Exception as exc:
-            err = str(exc)
-
-    waiting_count = sum(1 for s in sessions if s.status == HarnessStatus.WAITING)
-    active_count = sum(1 for s in sessions if s.status == HarnessStatus.WORKING)
-
-    if not online:
-        overall = HarnessStatus.OFFLINE
-    elif waiting_count > 0:
-        overall = HarnessStatus.WAITING
-    elif active_count > 0:
-        overall = HarnessStatus.WORKING
-    else:
-        overall = HarnessStatus.IDLE
-
-    return HarnessSnapshot(
-        key="dsh",
-        name="DSH Web",
-        short_label="D",
-        accent="#F6AD55",
-        online=online,
-        status=overall,
-        active_count=active_count,
-        waiting_count=waiting_count,
-        sessions=sessions,
-        source_hint="session_projcache",
-        error=err,
-        polled_at=now,
-    )
+    sess.sort(key=lambda s: s.updated_at, reverse=True)
+    snap = _mk("dsh", "DSH Web", "D", "#F6AD55", online, sess, "session_projcache", "", now)
+    _C.snaps["dsh"] = (key, snap)
+    return replace(snap, polled_at=now)
 
 
 def probe_all() -> list[HarnessSnapshot]:
-    return [probe_codex(), probe_antigravity(), probe_dsh()]
+    on = _C.online()
+    return [probe_codex(_online=on["codex"]), probe_antigravity(_online=on["antigravity"]), probe_dsh(_online=on["dsh"])]

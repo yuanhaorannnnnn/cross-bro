@@ -14,6 +14,7 @@ from cross_bro.models import (
     TransitionTracker,
     compute_pet_mood,
 )
+from cross_bro import probes
 from cross_bro.sounds import SoundPlayer
 from cross_bro.sprites import PETS, get_frame_pixmap
 from cross_bro.stats import DailyStats
@@ -129,6 +130,28 @@ class TestCrossBroV2(unittest.TestCase):
         drawer.move_selection(1)
         self.assertEqual(drawer.selected_target, ("codex", "c1"))
         drawer.close()
+
+    def test_dsh_probe_cache_invalidates_on_file_update(self) -> None:
+        import json
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            sf = d / "session-1245df85-da11-4021-ba35-914a7db3e007.json"
+            sf.write_text(json.dumps({"record": {"rows": {"title": {"val": "First"}, "turnBoundary": {"val": {"openTurnStartSeq": 1}}}}}), encoding="utf-8")
+            old_dir, old_ar = probes.DSH_DIR, probes.DSH_AR
+            try:
+                probes.DSH_DIR, probes.DSH_AR = d, d / "missing.json"
+                probes.reset_probe_cache()
+                s1 = probes.probe_dsh(_online=True)
+                self.assertEqual((s1.status, s1.sessions[0].title), (HarnessStatus.WORKING, "First"))
+                s1_hit = probes.probe_dsh(_online=True)
+                self.assertEqual(s1_hit.sessions, s1.sessions)
+                sf.write_text(json.dumps({"record": {"rows": {"title": {"val": "Done task"}, "turnBoundary": {"val": {}}}}}), encoding="utf-8")
+                os.utime(sf, (sf.stat().st_atime + 2, sf.stat().st_mtime + 2))
+                s2 = probes.probe_dsh(_online=True)
+                self.assertEqual((s2.status, s2.sessions[0].title), (HarnessStatus.IDLE, "Done task"))
+            finally:
+                probes.DSH_DIR, probes.DSH_AR = old_dir, old_ar
+                probes.reset_probe_cache()
 
 
 if __name__ == "__main__":
