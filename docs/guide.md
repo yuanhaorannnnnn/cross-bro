@@ -69,7 +69,7 @@ CrossBro synthesizes lightweight WAV cues locally (zero external audio dependenc
 - Toggle mute or test sound anytime from the right-click or tray menu.
 
 ### Global hotkeys (X11 via `libX11`)
-- **`Ctrl + Alt + B`**: toggle the 3-harness panel (raises CrossBro, acquires X11 focus, highlights the most urgent session)
+- **`Ctrl + Alt + B`**: open the 3-harness panel (and summon the pet if hidden); press again while the panel is open to hide both panel and pet (`Esc` closes only the panel)
 - **`Ctrl + Alt + O`**: switch pet in place (`Corgi` → `ISAE-SUPAERO Owl` → `Pikachu`) without opening the panel
 
 ### Panel keyboard navigation

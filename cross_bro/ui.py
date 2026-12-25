@@ -40,7 +40,7 @@ def _txt_box(p: QPainter, r: QRectF, txt: str, col: str, font: QFont, align=Qt.A
 def build_pet_menu(parent, pet_key: str, sound_on: bool, on_panel: Callable, on_pat: Callable, on_pet: Callable, on_sound: Callable, on_test: Callable, on_quit: Callable, *, on_vis: Optional[Callable] = None, on_top: Optional[Callable] = None, always_on_top: bool = True) -> tuple[QMenu, QAction]:
     m = QMenu(parent)
     m.setStyleSheet(_MENU_QSS)
-    m.addAction("展开 / 收起状态面板  (Ctrl+Alt+B)").triggered.connect(on_panel)
+    m.addAction("呼出面板 / 隐藏  (Ctrl+Alt+B)").triggered.connect(on_panel)
     m.addAction("摸摸头").triggered.connect(on_pat)
     if on_vis:
         m.addAction("显示 / 隐藏宠物").triggered.connect(on_vis)
@@ -130,7 +130,7 @@ class StatusDrawer(QWidget):
             cl.addWidget(c["frame"])
         root.addLayout(cl)
         root.addWidget(QFrame(frameShape=QFrame.HLine, objectName="divider"))
-        root.addWidget(QLabel("↑↓ 选对话 · Enter 跳转 · Esc 关闭 · Ctrl+Alt+O 换宠", objectName="hotkeyHint", alignment=Qt.AlignCenter))
+        root.addWidget(QLabel("↑↓ 选对话 · Enter 跳转 · Esc 关面板 · Ctrl+Alt+B 隐藏", objectName="hotkeyHint", alignment=Qt.AlignCenter))
         self.setStyleSheet(_DRAWER_QSS)
         self.set_pet(initial_pet)
 
@@ -406,7 +406,7 @@ class PetWidget(QWidget):
             self._press_global, self._window_start, self._dragging = ev.globalPos(), self.pos(), False
             self.setCursor(Qt.ClosedHandCursor)
         elif ev.button() == Qt.RightButton:
-            build_pet_menu(self, self._pet_key, self._sound_enabled, self.toggle_drawer, self.pet_patted.emit, self.pet_changed.emit, self.sound_toggled.emit, self.sound_test_requested.emit, self.quit_requested.emit, on_top=self._toggle_on_top, always_on_top=self._always_on_top)[0].exec_(ev.globalPos())
+            build_pet_menu(self, self._pet_key, self._sound_enabled, self.toggle_drawer, self.pet_patted.emit, self.pet_changed.emit, self.sound_toggled.emit, self.sound_test_requested.emit, self.quit_requested.emit, on_vis=lambda: (self._drawer.hide() if self._drawer else None, self.hide()), on_top=self._toggle_on_top, always_on_top=self._always_on_top)[0].exec_(ev.globalPos())
         ev.accept()
 
     def mouseMoveEvent(self, ev) -> None:

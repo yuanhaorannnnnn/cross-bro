@@ -153,6 +153,40 @@ class TestCrossBroV2(unittest.TestCase):
                 probes.DSH_DIR, probes.DSH_AR = old_dir, old_ar
                 probes.reset_probe_cache()
 
+    def test_ctrl_alt_b_toggles_panel_and_hides_pet(self) -> None:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from types import SimpleNamespace
+        from PyQt5.QtWidgets import QApplication
+        from cross_bro.app import CrossBroController
+        from cross_bro.ui import PetWidget, StatusDrawer
+
+        _app = QApplication.instance() or QApplication(["cross-bro-test"])
+        drawer = StatusDrawer(initial_pet="corgi")
+        pet = PetWidget("corgi", drawer)
+        pet._anim_timer.stop()
+        ctrl = SimpleNamespace(_drawer=drawer, _pet=pet)
+        toggle = lambda: CrossBroController.summon_or_toggle_panel(ctrl)
+        try:
+            pet.show()
+            self.assertTrue(pet.isVisible())
+            self.assertFalse(drawer.isVisible())
+            # 1) Pet visible, panel closed -> open panel
+            toggle()
+            self.assertTrue(pet.isVisible() and drawer.isVisible())
+            # 2) Panel open -> hide both panel and pet
+            toggle()
+            self.assertFalse(pet.isVisible() or drawer.isVisible())
+            # 3) Both hidden -> summon both pet and panel
+            toggle()
+            self.assertTrue(pet.isVisible() and drawer.isVisible())
+            # 4) Esc closes only panel, keeping pet visible
+            drawer.hide()
+            self.assertTrue(pet.isVisible())
+            self.assertFalse(drawer.isVisible())
+        finally:
+            drawer.close()
+            pet.close()
+
 
 if __name__ == "__main__":
     unittest.main()

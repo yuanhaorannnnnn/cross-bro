@@ -95,7 +95,7 @@ class CrossBroController(QObject):
             tray.setToolTip("CrossBro — Codex / Antigravity / DSH")
             menu, self._tray_snd = build_pet_menu(None, pet, sound_on, self.summon_or_toggle_panel, self.on_pet_patted, self.switch_pet, self.set_sound_enabled, lambda: self._sound.play(self._pet.pet_key, "done", force=True), self.shutdown, on_vis=self.toggle_visibility)
             tray.setContextMenu(menu)
-            tray.activated.connect(lambda r: self._pet.toggle_drawer() if r == QSystemTrayIcon.Trigger else None)
+            tray.activated.connect(lambda r: self.summon_or_toggle_panel() if r == QSystemTrayIcon.Trigger else None)
             tray.show()
             self._tray = tray
 
@@ -126,10 +126,15 @@ class CrossBroController(QObject):
         QTimer.singleShot(60, self._place_initial)
 
     def summon_or_toggle_panel(self) -> None:
+        if self._pet.isVisible() and self._drawer.isVisible():
+            self._drawer.hide()
+            self._pet.hide()
+            return
         if not self._pet.isVisible():
             self._pet.show()
         self._pet.raise_()
-        self._pet.toggle_drawer()
+        if not self._drawer.isVisible():
+            self._pet.toggle_drawer()
         if self._drawer.isVisible():
             QTimer.singleShot(30, lambda: (self._drawer.raise_(), self._drawer.activateWindow(), self._drawer.setFocus(), focus_window_id(int(self._drawer.winId()))) if self._drawer.isVisible() else None)
 
