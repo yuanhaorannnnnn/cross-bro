@@ -4,10 +4,11 @@ FLOATING DESKTOP COMPANION FOR CODEX, ANTIGRAVITY & DSH
 
 ~~~
 
+VERSION:  0.2.0
 HOST:     LINUX X11
-RUNTIME:  PYTHON 3.10+ / PYQT5 / XLIB / WMCTRL
+RUNTIME:  PYTHON 3.10+ / PYQT5 / XLIB / WMCTRL / PAPLAY
 MODE:     LOCAL READ-ONLY · ZERO CLIENT PATCHING
-PETS:     CORGI / ISAE-SUPAERO OWL
+PETS:     32×32 CORGI / ISAE-SUPAERO OWL · PER-PET AUDIO
 
 ~~~
 ```
@@ -15,6 +16,6 @@ PETS:     CORGI / ISAE-SUPAERO OWL
 **START HERE**
 
 - [Quick start & autostart](docs/guide.md#quick-start) · run locally or install as a `systemd --user` service
-- [How it works](docs/guide.md#how-it-works) · read-only local probes for Codex, Antigravity & DSH, transition alerts, and `wmctrl` window jump
-- [Pets & keyboard flow](docs/guide.md#pets--keyboard-flow) · `Ctrl+Alt+P` panel + `↑/↓/Enter` jump, `Ctrl+Alt+O` in-place pet switch
+- [How it works](docs/guide.md#how-it-works) · read-only probes, session-level jump across Codex, Antigravity & DSH, daily stats & long-task milestones
+- [Pets, audio & keyboard flow](docs/guide.md#pets-audio--keyboard-flow) · 32×32 Corgi & ISAE-SUPAERO Owl, per-pet sounds, patting, `Ctrl+Alt+P` + `↑/↓/Enter`
 - [中文说明](docs/guide.zh-CN.md) · [Agent reference](docs/llms.txt) · [Sister repos: cross>](https://github.com/yuanhaorannnnnn/cross-to) · [cross@](https://github.com/yuanhaorannnnnn/cross-at) · [MIT + NO CLAUDE (MITNC-1.0)](LICENSE)

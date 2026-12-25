@@ -1,13 +1,13 @@
 # CrossBro 中文说明
 
-CrossBro 是运行在 Linux X11 上的轻量级桌面悬浮伴侣，用来以只读方式同时盯着 **Codex Desktop**、**Antigravity Desktop** 与 **DSH Web** 三个 harness 的运行状态，提供动作/气泡提醒和全键盘一键切窗。
+CrossBro 是运行在 Linux X11 上的轻量级桌面悬浮伴侣，以只读方式同时监控 **Codex Desktop**、**Antigravity Desktop** 与 **DSH Web**，提供 32×32 像素宠物、统一分宠物提示音、长程任务庆祝以及全键盘对话级跳转。
 
 ## 快速开始
 
 ### 环境要求
 - Linux X11 桌面（Ubuntu GNOME X11 实测）
 - Python 3.10+ 且已安装 `PyQt5`
-- 可选：`wmctrl`（用于点击/回车跳转到对应窗口）
+- 可选：`wmctrl`（窗口/会话跳转）、`paplay` / `pw-play` / `aplay`（宠物提示音）
 
 ### 本地运行
 ```bash
@@ -33,29 +33,22 @@ systemctl --user stop cross-bro.service
 
 ## 工作原理
 
-- **Codex Desktop**：只读读取 `~/.codex/state_5.sqlite`（`?mode=ro`）+ 最近 15 个未归档会话的 rollout JSONL 尾部事件。
-- **Antigravity Desktop**：只读读取 `~/.gemini/antigravity/conversation_summaries.db`（`?mode=ro`）+ 最近 20 个顶层会话的 `transcript.jsonl` 尾部。
-- **DSH Web**：只读读取 `~/.dsh/storages/session_projcache/sessions/*.json` 与 `session_auto_resume.json`（最近 20 个会话）。
-- **状态聚合优先级**：`等你确认` > `运行中` > `刚完成`（完成后的 20 秒高亮）> `空闲` > `未运行`。
-- **提醒机制**：检测到 `运行中 → 空闲` 或进入 `等你确认` 时，宠物会跳动、冒气泡并亮起未读角标；脚下胶囊常驻 `C · A · D` 状态灯。
+- **三端只读探测**：每 2.5 秒在后台线程只读轮询 Codex（`state_5.sqlite` + rollout 尾部）、Antigravity（`conversation_summaries.db` + `transcript.jsonl` 尾部）、DSH（`session_projcache` + `session_auto_resume.json`）。
+- **对话级精准跳转**：
+  - **Codex Desktop**：通过 `codex://threads/<tid>`（已装 `cross-at` 时优先复用快速侧栏跳转）直达具体线程。
+  - **Antigravity Desktop**：本机装有 `cross-at` 时复用 `antigravity-mentions/jump.py` 直达具体 `/c/<cid>` 对话，否则自动降级为窗口置顶。
+  - **DSH Web**：通过 `http://127.0.0.1:3080/?codexSession=<sessionId>` 直达具体会话并激活窗口。
+- **今日完成计数 & 长程任务彩蛋**：自动记录每日各端完成轮次（面板顶部 `今日 ✓ N`），单次持续 ≥ 5 分钟的长程任务完成时触发金色气泡、星星特效与专属庆祝音效。
 
-## 宠物与快捷键
+## 宠物、提示音与快捷键
 
-### 全局快捷键（X11）
-- **`Ctrl + Alt + P`**：唤出 / 隐藏三端状态面板（唤出时自动聚焦面板并选中最紧急的 harness）
-- **`Ctrl + Alt + O`**：原地切换宠物（**柯基** ↔ **ISAE-SUPAERO 猫头鹰**），不弹出面板
-
-### 面板内纯键盘操作
-- **`↑` / `↓`**（或 `k` / `j`）：在 Codex / Antigravity / DSH 之间切换选中项
-- **`Enter` / `Space`**：立即跳转到选中的 harness 窗口并收起面板
-- **`1` / `2` / `3`**：直接跳转到第 1/2/3 个 harness
-- **`Esc`**（或再按 `Ctrl + Alt + P`）：关闭面板
-
-### 鼠标操作
-- **左键点宠物**：展开 / 收起面板
-- **左键拖拽**：移动到屏幕任意位置（自动保存至 `~/.config/cross-bro/config.json`）
-- **左键点提醒气泡**：直接跳转到触发提醒的 harness 窗口
-- **右键 / 托盘图标**：换宠、临时显隐宠物、置顶开关、退出
+- **32×32 高精像素双宠**：**柯基** & **ISAE-SUPAERO 猫头鹰**，支持待机、目光随鼠标转动、干活、等待确认、完成庆祝、摸头比心、蜷缩打盹等多帧动作。
+- **统一提示音出口**：纯标准库合成每只宠物的专属轻音效（柯基俏皮轻汪 / 项圈小铃铛；猫头鹰温润咕咕叫 / 航空轻音），右键或托盘可随时开关静音或试听。
+- **双击宠物（或右键「摸摸头」）**：触发开心眯眼、爱心粒子、趣味台词和撒娇轻音。
+- **全局快捷键**：
+  - **`Ctrl + Alt + P`**：唤出 / 隐藏三端状态面板（自动聚焦最紧急的会话）
+  - **`Ctrl + Alt + O`**：原地切换宠物（不弹出面板）
+- **面板内键盘操作**：`↑`/`↓`（或 `k`/`j`）在各条具体对话间切换选中，`Enter` 直达该对话，`1`/`2`/`3` 直达三端主对话，`Esc` 关闭。
 
 ## 测试
 

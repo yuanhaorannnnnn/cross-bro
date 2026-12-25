@@ -22,6 +22,7 @@ class PetMood(str, Enum):
     WORKING = "working"
     WAITING = "waiting"
     DONE = "done"
+    PAT = "pat"
 
 
 @dataclass
@@ -64,20 +65,25 @@ class HarnessSnapshot:
 class AlertEvent:
     harness_key: str
     harness_name: str
-    kind: str  # "done" | "waiting" | "info"
+    kind: str  # "done" | "waiting" | "info" | "pat" | "milestone"
     headline: str
     detail: str
     created_at: float = field(default_factory=time.time)
     sticky: bool = False
     unread: bool = True
+    session_id: str = ""
+    duration_sec: float = 0.0
+    milestone: bool = False
 
 
 class TransitionTracker:
-    """Detects meaningful state transitions across polls to emit pet alerts."""
+    """Detects meaningful state transitions and session durations across polls."""
 
     def __init__(self, done_highlight_seconds: float = 20.0) -> None:
         self._prev_status: dict[str, HarnessStatus] = {}
         self._prev_session_status: dict[tuple[str, str], HarnessStatus] = {}
+        self._working_since: dict[tuple[str, str], float] = {}
+        self._harness_working_since: dict[str, float] = {}
         self._done_until: dict[str, float] = {}
         self._done_highlight_seconds = done_highlight_seconds
         self._initialized = False
@@ -85,18 +91,29 @@ class TransitionTracker:
     def reset(self) -> None:
         self._prev_status.clear()
         self._prev_session_status.clear()
+        self._working_since.clear()
+        self._harness_working_since.clear()
         self._done_until.clear()
         self._initialized = False
 
-    def ingest(self, snapshots: list[HarnessSnapshot], now: Optional[float] = None) -> tuple[list[HarnessSnapshot], list[AlertEvent]]:
+    def ingest(
+        self,
+        snapshots: list[HarnessSnapshot],
+        now: Optional[float] = None,
+    ) -> tuple[list[HarnessSnapshot], list[AlertEvent]]:
         now = time.time() if now is None else now
         alerts: list[AlertEvent] = []
 
         if not self._initialized:
             for snap in snapshots:
                 self._prev_status[snap.key] = snap.status
+                if snap.status == HarnessStatus.WORKING:
+                    self._harness_working_since[snap.key] = now
                 for sess in snap.sessions:
-                    self._prev_session_status[(snap.key, sess.session_id)] = sess.status
+                    pkey = (snap.key, sess.session_id)
+                    self._prev_session_status[pkey] = sess.status
+                    if sess.status == HarnessStatus.WORKING:
+                        self._working_since[pkey] = now
                 if snap.status == HarnessStatus.WAITING:
                     primary = snap.primary_session
                     alerts.append(
@@ -108,6 +125,7 @@ class TransitionTracker:
                             detail=(primary.title if primary else "有会话等待输入"),
                             created_at=now,
                             sticky=True,
+                            session_id=(primary.session_id if primary else ""),
                         )
                     )
             self._initialized = True
@@ -116,16 +134,24 @@ class TransitionTracker:
         for snap in snapshots:
             prev_overall = self._prev_status.get(snap.key, HarnessStatus.OFFLINE)
 
-            # Check per-session transitions first for crisp titles
-            finished_sessions: list[SessionInfo] = []
+            if snap.status == HarnessStatus.WORKING and snap.key not in self._harness_working_since:
+                self._harness_working_since[snap.key] = now
+
+            finished_sessions: list[tuple[SessionInfo, float]] = []
             new_waiting_sessions: list[SessionInfo] = []
+
             for sess in snap.sessions:
                 pkey = (snap.key, sess.session_id)
                 prev_s = self._prev_session_status.get(pkey)
+                if sess.status == HarnessStatus.WORKING and pkey not in self._working_since:
+                    self._working_since[pkey] = now
                 if prev_s == HarnessStatus.WORKING and sess.status == HarnessStatus.IDLE:
-                    finished_sessions.append(sess)
+                    started_at = self._working_since.pop(pkey, now)
+                    finished_sessions.append((sess, max(0.0, now - started_at)))
                 elif prev_s != HarnessStatus.WAITING and sess.status == HarnessStatus.WAITING:
                     new_waiting_sessions.append(sess)
+                elif sess.status != HarnessStatus.WORKING:
+                    self._working_since.pop(pkey, None)
                 self._prev_session_status[pkey] = sess.status
 
             if new_waiting_sessions:
@@ -139,6 +165,7 @@ class TransitionTracker:
                         detail=s.title or "请切回去查看",
                         created_at=now,
                         sticky=True,
+                        session_id=s.session_id,
                     )
                 )
             elif prev_overall != HarnessStatus.WAITING and snap.status == HarnessStatus.WAITING:
@@ -152,11 +179,12 @@ class TransitionTracker:
                         detail=(primary.title if primary else "请切回去查看"),
                         created_at=now,
                         sticky=True,
+                        session_id=(primary.session_id if primary else ""),
                     )
                 )
 
             if finished_sessions:
-                s = finished_sessions[0]
+                s, dur = finished_sessions[0]
                 self._done_until[snap.key] = now + self._done_highlight_seconds
                 alerts.append(
                     AlertEvent(
@@ -167,10 +195,13 @@ class TransitionTracker:
                         detail=s.title or "刚刚结束一轮任务",
                         created_at=now,
                         sticky=False,
+                        session_id=s.session_id,
+                        duration_sec=dur,
                     )
                 )
             elif prev_overall == HarnessStatus.WORKING and snap.status == HarnessStatus.IDLE:
                 primary = snap.primary_session
+                dur = max(0.0, now - self._harness_working_since.pop(snap.key, now))
                 self._done_until[snap.key] = now + self._done_highlight_seconds
                 alerts.append(
                     AlertEvent(
@@ -181,19 +212,25 @@ class TransitionTracker:
                         detail=(primary.title if primary else "刚刚结束一轮任务"),
                         created_at=now,
                         sticky=False,
+                        session_id=(primary.session_id if primary else ""),
+                        duration_sec=dur,
                     )
                 )
 
+            if snap.status != HarnessStatus.WORKING:
+                self._harness_working_since.pop(snap.key, None)
+
             self._prev_status[snap.key] = snap.status
 
-            # Surface recent completion highlight while still idle
             if snap.status == HarnessStatus.IDLE and now < self._done_until.get(snap.key, 0.0):
                 snap.status = HarnessStatus.DONE
 
         return snapshots, alerts
 
 
-def compute_pet_mood(snapshots: list[HarnessSnapshot], idle_seconds: float) -> PetMood:
+def compute_pet_mood(snapshots: list[HarnessSnapshot], idle_seconds: float, patting: bool = False) -> PetMood:
+    if patting:
+        return PetMood.PAT
     statuses = [s.status for s in snapshots]
     if HarnessStatus.WAITING in statuses:
         return PetMood.WAITING

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cross-bro"
-version = "0.1.0"
+version = "0.2.0"
 description = "Floating Linux X11 desktop companion monitoring Codex Desktop, Antigravity Desktop, and DSH Web."
 readme = "README.md"
 license = { text = "LicenseRef-MITNC-1.0" }

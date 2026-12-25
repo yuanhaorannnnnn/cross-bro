@@ -1,10 +1,19 @@
-"""Focus/raise the corresponding desktop window for Codex, Antigravity, or DSH Web."""
+"""Window-level & session-level jump navigation for Codex, Antigravity, and DSH Web."""
 from __future__ import annotations
 
 import os
+from pathlib import Path
+import re
 import shutil
 import subprocess
 from typing import Optional
+from urllib.parse import urlencode
+from uuid import UUID
+
+DSH_BASE_URL = os.environ.get("CROSS_BRO_DSH_URL") or "http://127.0.0.1:3080/"
+_DSH_SESSION_RE = re.compile(
+    r"^session-(?:codex-(?:review-)?[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$"
+)
 
 
 def _desktop_env() -> dict[str, str]:
@@ -28,14 +37,11 @@ def _parse_wmctrl_lx(output: str) -> list[tuple[str, str, str]]:
         line = raw.strip()
         if not line:
             continue
-        # Format: 0x0400008b  0 <wm_class (may contain spaces!)>  <host> <title...>
-        # First two whitespace-delimited tokens are wid and desktop id.
         parts = line.split(None, 2)
         if len(parts) < 3:
             continue
         wid = parts[0]
         rest = parts[2]
-        # Split host + title using current hostname or double-space delimiter from wmctrl
         host = os.uname().nodename
         marker = f" {host} "
         if marker in rest:
@@ -64,6 +70,14 @@ def _activate_wid(wmctrl: str, wid: str, env: dict[str, str]) -> bool:
         return False
 
 
+def focus_window_id(win_id: int) -> bool:
+    """Explicitly activate an X11 window ID so global hotkey popups receive keyboard focus."""
+    wmctrl = shutil.which("wmctrl")
+    if not wmctrl or not win_id:
+        return False
+    return _activate_wid(wmctrl, hex(win_id), _desktop_env())
+
+
 def find_harness_window(harness_key: str, env: Optional[dict[str, str]] = None) -> Optional[str]:
     wmctrl = shutil.which("wmctrl")
     if not wmctrl:
@@ -86,7 +100,6 @@ def find_harness_window(harness_key: str, env: Optional[dict[str, str]] = None) 
     windows = _parse_wmctrl_lx(proc.stdout)
 
     if harness_key == "codex":
-        # Prefer native Codex Desktop window: wm_class contains "codex" or "chatgpt"
         for wid, cls, title in windows:
             cl = cls.lower()
             if "codex" in cl and "chatgpt" in cl:
@@ -105,7 +118,6 @@ def find_harness_window(harness_key: str, env: Optional[dict[str, str]] = None) 
                 return wid
 
     elif harness_key == "dsh":
-        # Prefer browser / desktop window explicitly showing DeepSeek Harness
         for wid, _cls, title in windows:
             tl = title.lower()
             if "deepseek harness" in tl or "dsh" in tl:
@@ -118,18 +130,144 @@ def find_harness_window(harness_key: str, env: Optional[dict[str, str]] = None) 
     return None
 
 
-def focus_window_id(win_id: int) -> bool:
-    """Explicitly activate an X11 window ID so global hotkey popups receive keyboard focus."""
-    wmctrl = shutil.which("wmctrl")
-    if not wmctrl or not win_id:
+def _is_uuid(value: str) -> bool:
+    try:
+        UUID(value)
+        return True
+    except (ValueError, TypeError):
         return False
-    return _activate_wid(wmctrl, hex(win_id), _desktop_env())
 
 
-def focus_harness(harness_key: str) -> tuple[bool, str]:
-    """Bring the target harness window to the front. Returns (ok, message)."""
+def build_session_url(harness_key: str, session_id: str) -> Optional[str]:
+    """Build a native deep-link URL for supported harnesses."""
+    sid = (session_id or "").strip()
+    if not sid:
+        return None
+    if harness_key == "codex" and _is_uuid(sid):
+        return f"codex://threads/{UUID(sid)}"
+    if harness_key == "dsh" and _DSH_SESSION_RE.match(sid):
+        base = DSH_BASE_URL.rstrip("/") + "/"
+        return f"{base}?{urlencode({'codexSession': sid})}"
+    return None
+
+
+def _jump_codex_session(session_id: str, env: dict[str, str]) -> bool:
+    url = build_session_url("codex", session_id)
+    if not url:
+        return False
+    # Prefer cross-at jump helper if present (fast sidebar click + route verify), else direct URI
+    codex_jump_dir = Path.home() / ".local" / "share" / "codex-mentions"
+    if (codex_jump_dir / "jump.py").exists() and Path("/usr/bin/python3").exists():
+        try:
+            sub_env = dict(env)
+            sub_env["PYTHONPATH"] = str(Path.home() / ".local" / "lib" / "python3.11" / "site-packages")
+            code = (
+                f"import sys; sys.path.insert(0, {str(codex_jump_dir)!r}); "
+                f"import jump; jump.navigate({str(UUID(session_id))!r})"
+            )
+            subprocess.Popen(
+                ["/usr/bin/python3", "-B", "-c", code],
+                env=sub_env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            return True
+        except OSError:
+            pass
+
+    # Standard Codex Desktop URI handler
+    chatgpt_bin = Path("/usr/lib/chatgpt/ChatGPT")
+    cmd = [str(chatgpt_bin), url] if chatgpt_bin.exists() else [shutil.which("xdg-open") or "xdg-open", url]
+    try:
+        clean_env = dict(env)
+        clean_env.pop("PYTHONPATH", None)
+        subprocess.Popen(
+            cmd,
+            env=clean_env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return True
+    except OSError:
+        return False
+
+
+def _jump_antigravity_session(session_id: str, env: dict[str, str]) -> bool:
+    if not _is_uuid(session_id):
+        return False
+    anti_jump_dir = Path.home() / ".local" / "share" / "antigravity-mentions"
+    if (anti_jump_dir / "jump.py").exists() and Path("/usr/bin/python3").exists():
+        try:
+            sub_env = dict(env)
+            sub_env["PYTHONPATH"] = str(Path.home() / ".local" / "lib" / "python3.11" / "site-packages")
+            code = (
+                f"import sys; sys.path.insert(0, {str(anti_jump_dir)!r}); "
+                f"import jump; jump.navigate({str(UUID(session_id))!r})"
+            )
+            subprocess.Popen(
+                ["/usr/bin/python3", "-B", "-c", code],
+                env=sub_env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            return True
+        except OSError:
+            pass
+    return False
+
+
+def _jump_dsh_session(session_id: str, env: dict[str, str]) -> bool:
+    url = build_session_url("dsh", session_id)
+    if not url:
+        return False
+    xdg_open = shutil.which("xdg-open")
+    if not xdg_open:
+        return False
+    try:
+        subprocess.Popen(
+            [xdg_open, url],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return True
+    except OSError:
+        return False
+
+
+def focus_harness(harness_key: str, session_id: str = "") -> tuple[bool, str]:
+    """Jump to an exact session when supported, otherwise focus the harness window."""
     env = _desktop_env()
     wmctrl = shutil.which("wmctrl")
+
+    # 1) Session-level navigation where supported
+    if session_id:
+        if harness_key == "codex" and _jump_codex_session(session_id, env):
+            if wmctrl:
+                wid = find_harness_window("codex", env=env)
+                if wid:
+                    _activate_wid(wmctrl, wid, env)
+            return True, f"已跳转到 Codex 对话 ({session_id[:8]})"
+
+        if harness_key == "antigravity" and _jump_antigravity_session(session_id, env):
+            return True, f"已跳转到 Antigravity 对话 ({session_id[:8]})"
+
+        if harness_key == "dsh" and _jump_dsh_session(session_id, env):
+            if wmctrl:
+                wid = find_harness_window("dsh", env=env)
+                if wid:
+                    _activate_wid(wmctrl, wid, env)
+            return True, f"已打开 DSH 对话 ({session_id[:16]})"
+
+    # 2) Window-level focus fallback
     if wmctrl:
         wid = find_harness_window(harness_key, env=env)
         if wid and _activate_wid(wmctrl, wid, env):
@@ -140,7 +278,7 @@ def focus_harness(harness_key: str) -> tuple[bool, str]:
         if xdg_open:
             try:
                 subprocess.Popen(
-                    [xdg_open, "http://127.0.0.1:3080/"],
+                    [xdg_open, DSH_BASE_URL],
                     env=env,
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,

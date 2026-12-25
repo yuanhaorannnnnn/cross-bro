@@ -1,4 +1,4 @@
-"""Application controller, background polling, config persistence, and preview renderer."""
+"""Application controller, polling, audio cues, daily stats, and preview renderer."""
 from __future__ import annotations
 
 import argparse
@@ -6,13 +6,14 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import random
 import signal
 import sys
 import time
 from typing import Optional
 
 from PyQt5.QtCore import QObject, QThread, QTimer, pyqtSignal
-from PyQt5.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+from PyQt5.QtWidgets import QAction, QApplication, QMenu, QSystemTrayIcon
 
 from .hotkeys import CONTROL_MASK, MOD1_MASK, X11HotkeyListener
 from .models import (
@@ -25,7 +26,9 @@ from .models import (
     compute_pet_mood,
 )
 from .probes import probe_all
-from .sprites import PETS
+from .sounds import SoundPlayer
+from .sprites import PETS, get_pet_spec
+from .stats import DailyStats, format_duration
 from .ui import PetWidget, StatusDrawer, make_tray_icon
 from .window_focus import focus_harness, focus_window_id
 
@@ -92,16 +95,23 @@ class CrossBroController(QObject):
         pet_key = initial_pet if initial_pet in PETS else self._cfg.get("pet", "corgi")
         if pet_key not in PETS:
             pet_key = "corgi"
+        sound_enabled = bool(self._cfg.get("sound_enabled", True))
 
         self._tracker = TransitionTracker(done_highlight_seconds=20.0)
+        self._sound = SoundPlayer(enabled=sound_enabled)
+        self._stats = DailyStats()
         self._demo_mode = False
         self._last_active_ts = time.time()
+        self._pat_until = 0.0
+        self._quip_index = 0
         self._snapshots: list[HarnessSnapshot] = []
         self._active_alert: Optional[AlertEvent] = None
         self._unread_count = 0
 
         self._drawer = StatusDrawer(initial_pet=pet_key)
+        self._drawer.set_daily_stats(self._stats.today_total, self._stats.tooltip_summary())
         self._pet = PetWidget(pet_key=pet_key, drawer=self._drawer)
+        self._pet.set_sound_enabled(sound_enabled)
 
         self._place_initial_position()
 
@@ -109,15 +119,19 @@ class CrossBroController(QObject):
         self._drawer.pet_selected.connect(self.switch_pet)
         self._drawer.demo_triggered.connect(self.handle_demo)
         self._drawer.clear_alerts_requested.connect(self.acknowledge_alerts)
-        self._drawer.harness_clicked.connect(self.jump_to_harness)
+        self._drawer.session_activated.connect(self.jump_to_session)
         self._pet.pet_changed.connect(self.switch_pet)
         self._pet.demo_requested.connect(self.handle_demo)
         self._pet.position_changed.connect(self._save_position)
-        self._pet.harness_jump_requested.connect(self.jump_to_harness)
+        self._pet.session_jump_requested.connect(self.jump_to_session)
+        self._pet.pet_patted.connect(self.on_pet_patted)
+        self._pet.sound_toggled.connect(self.set_sound_enabled)
+        self._pet.sound_test_requested.connect(self.test_pet_sound)
         self._pet.quit_requested.connect(self.shutdown)
 
         # System tray icon
         self._tray: Optional[QSystemTrayIcon] = None
+        self._tray_sound_action: Optional[QAction] = None
         if QSystemTrayIcon.isSystemTrayAvailable():
             self._setup_tray()
 
@@ -173,12 +187,23 @@ class CrossBroController(QObject):
         menu = QMenu()
         a_drawer = menu.addAction("展开 / 收起状态面板  (Ctrl+Alt+P)")
         a_drawer.triggered.connect(self.summon_or_toggle_panel)
+        a_pat = menu.addAction("摸摸头")
+        a_pat.triggered.connect(self.on_pet_patted)
         a_show = menu.addAction("显示 / 隐藏宠物")
         a_show.triggered.connect(self.toggle_visibility)
         menu.addSeparator()
         for key in ("corgi", "owl"):
             a = menu.addAction(f"切换宠物：{PETS[key].display_name}")
             a.triggered.connect(lambda _c=False, k=key: self.switch_pet(k))
+        menu.addSeparator()
+        a_sound = QAction("宠物提示音", menu)
+        a_sound.setCheckable(True)
+        a_sound.setChecked(self._sound.enabled)
+        a_sound.triggered.connect(self.set_sound_enabled)
+        menu.addAction(a_sound)
+        self._tray_sound_action = a_sound
+        a_test = menu.addAction("试听当前宠物声音")
+        a_test.triggered.connect(self.test_pet_sound)
         menu.addSeparator()
         a_quit = menu.addAction("退出")
         a_quit.triggered.connect(self.shutdown)
@@ -207,7 +232,6 @@ class CrossBroController(QObject):
             self._pet.raise_()
             self._pet.toggle_drawer()
         if self._drawer.isVisible():
-            # Ensure GNOME X11 gives immediate keyboard focus to the drawer
             QTimer.singleShot(30, self._focus_drawer)
 
     def _focus_drawer(self) -> None:
@@ -243,15 +267,43 @@ class CrossBroController(QObject):
         if self._tray:
             self._tray.setIcon(make_tray_icon(pet_key))
 
+    def set_sound_enabled(self, enabled: bool) -> None:
+        self._sound.enabled = bool(enabled)
+        self._pet.set_sound_enabled(bool(enabled))
+        if self._tray_sound_action:
+            self._tray_sound_action.setChecked(bool(enabled))
+        self._cfg["sound_enabled"] = bool(enabled)
+        save_config(self._cfg)
+
+    def test_pet_sound(self) -> None:
+        self._sound.play(self._pet.pet_key, "done", force=True)
+
+    def on_pet_patted(self) -> None:
+        now = time.time()
+        self._pat_until = now + 2.6
+        self._last_active_ts = now
+        spec = get_pet_spec(self._pet.pet_key)
+        quip_tpl = spec.quips[self._quip_index % len(spec.quips)]
+        self._quip_index += 1
+        quip = quip_tpl.format(today=self._stats.today_total)
+        # Do not override a sticky waiting alert
+        if not (self._active_alert and self._active_alert.sticky):
+            self._active_alert = AlertEvent(
+                "pet", spec.display_name, "pat", f"{spec.display_name} 开心！", quip, now, sticky=False
+            )
+        self._sound.play(self._pet.pet_key, "pat")
+        self._push_ui()
+        QTimer.singleShot(2700, self._push_ui)
+
     def acknowledge_alerts(self) -> None:
         self._unread_count = 0
         if self._active_alert and not self._active_alert.sticky:
             self._active_alert = None
         self._push_ui()
 
-    def jump_to_harness(self, harness_key: str) -> None:
+    def jump_to_session(self, harness_key: str, session_id: str = "") -> None:
         self._drawer.hide()
-        ok, msg = focus_harness(harness_key)
+        ok, msg = focus_harness(harness_key, session_id=session_id)
         if not ok:
             self._active_alert = AlertEvent(
                 harness_key, harness_key, "info", "无法切换窗口", msg, time.time(), sticky=False
@@ -277,9 +329,23 @@ class CrossBroController(QObject):
                 self._active_alert = None
 
         if alerts:
-            alerts.sort(key=lambda a: 0 if a.kind == "waiting" else 1)
-            self._active_alert = alerts[0]
+            # Record completion stats and detect long-task milestones (>= 5 min)
+            for al in alerts:
+                if al.kind == "done":
+                    total, is_long = self._stats.record_completion(al.harness_key, al.duration_sec)
+                    self._drawer.set_daily_stats(total, self._stats.tooltip_summary())
+                    if is_long:
+                        al.kind = "milestone"
+                        al.milestone = True
+                        al.headline = f"长程拿下 ({format_duration(al.duration_sec)}) · {al.harness_name}"
+
+            alerts.sort(key=lambda a: 0 if a.kind == "waiting" else (1 if a.kind == "milestone" else 2))
+            top_alert = alerts[0]
+            self._active_alert = top_alert
             self._unread_count += len(alerts)
+
+            sound_kind = "waiting" if top_alert.kind == "waiting" else ("milestone" if top_alert.milestone else "done")
+            self._sound.play(self._pet.pet_key, sound_kind)
 
         self._push_ui()
 
@@ -318,7 +384,6 @@ class CrossBroController(QObject):
             ]
             self._active_alert = AlertEvent("codex", "Codex + Antigravity", "info", "双端正在干活中…", "Codex · Antigravity 并行推进", now, sticky=False)
             self._unread_count = 0
-
         elif mode == "done":
             self._snapshots = [
                 HarnessSnapshot(
@@ -337,9 +402,9 @@ class CrossBroController(QObject):
                     "demo",
                 ),
             ]
-            self._active_alert = AlertEvent("codex", "Codex Desktop", "done", "Codex Desktop 完成啦", "Refactor status probe pipeline", now, sticky=False)
+            self._active_alert = AlertEvent("codex", "Codex Desktop", "milestone", "长程拿下 (12m) · Codex", "Refactor status probe pipeline", now, sticky=False, milestone=True)
             self._unread_count = 1
-
+            self._sound.play(self._pet.pet_key, "milestone")
         elif mode == "waiting":
             self._snapshots = [
                 HarnessSnapshot(
@@ -360,12 +425,15 @@ class CrossBroController(QObject):
             ]
             self._active_alert = AlertEvent("dsh", "DSH Web", "waiting", "DSH Web 需要确认", "Confirm deployment parameters", now, sticky=True)
             self._unread_count = 1
+            self._sound.play(self._pet.pet_key, "waiting")
 
         self._push_ui()
 
     def _push_ui(self) -> None:
-        idle_s = max(0.0, time.time() - self._last_active_ts)
-        mood = compute_pet_mood(self._snapshots, idle_s)
+        now = time.time()
+        idle_s = max(0.0, now - self._last_active_ts)
+        patting = now < self._pat_until
+        mood = compute_pet_mood(self._snapshots, idle_s, patting=patting)
         self._pet.set_state(self._snapshots, mood, self._active_alert, self._unread_count)
         self._drawer.update_snapshots(self._snapshots)
         if self._tray:
@@ -386,7 +454,7 @@ class CrossBroController(QObject):
 
 
 def render_preview_sheet(out_dir: Path) -> list[Path]:
-    """Render clean offscreen preview PNGs of both pets, key states, and the expanded drawer."""
+    """Render clean offscreen preview PNGs of 32x32 pets across moods and the drawer."""
     out_dir.mkdir(parents=True, exist_ok=True)
     app = QApplication.instance() or QApplication(["cross-bro-preview"])
     now = time.time()
@@ -404,14 +472,19 @@ def render_preview_sheet(out_dir: Path) -> list[Path]:
             "conversation_summaries.db",
         ),
         HarnessSnapshot(
-            "dsh", "DSH Web", "D", "#F6AD55", True, HarnessStatus.WAITING, 0, 1,
-            [SessionInfo("d1", "Confirm deployment parameters", HarnessStatus.WAITING, "infra", now, "等待提问/卡片确认")],
+            "dsh", "DSH Web", "D", "#F6AD55", True, HarnessStatus.WAITING, 1, 1,
+            [
+                SessionInfo("d1", "Confirm deployment parameters", HarnessStatus.WAITING, "infra", now, "等待确认"),
+                SessionInfo("d2", "Benchmark simulation pipeline", HarnessStatus.WORKING, "sim", now - 40, "运行中"),
+            ],
             "session_projcache",
         ),
     ]
 
     drawer = StatusDrawer(initial_pet="corgi")
+    drawer.set_daily_stats(6, "今日已完成 6 轮")
     drawer.update_snapshots(sample)
+    drawer.select_default_session()
     drawer.show()
     app.processEvents()
     p_drawer = out_dir / "preview_drawer.png"
@@ -422,19 +495,21 @@ def render_preview_sheet(out_dir: Path) -> list[Path]:
     states = [
         ("idle", PetMood.IDLE, None, 0),
         ("working", PetMood.WORKING, AlertEvent("antigravity", "Antigravity", "info", "Antigravity 正在干活", "Design floating widget layout", now), 0),
-        ("done", PetMood.DONE, AlertEvent("codex", "Codex Desktop", "done", "Codex Desktop 完成啦", "Refactor status probe pipeline", now), 1),
+        ("milestone", PetMood.DONE, AlertEvent("codex", "Codex Desktop", "milestone", "长程拿下 (12m) · Codex", "Refactor status probe pipeline", now, milestone=True), 1),
         ("waiting", PetMood.WAITING, AlertEvent("dsh", "DSH Web", "waiting", "DSH Web 需要确认", "Confirm deployment parameters", now, sticky=True), 1),
+        ("pat", PetMood.PAT, AlertEvent("pet", "CrossBro", "pat", "摸头充电中！", "今天已经一起搞定 6 轮啦~", now), 0),
+        ("sleep", PetMood.SLEEP, None, 0),
     ]
     from PyQt5.QtGui import QColor, QFont, QPainter, QPixmap
 
     for pet_key in ("corgi", "owl"):
-        sheet = QPixmap(236 * len(states) + 40, 224)
+        sheet = QPixmap(244 * len(states) + 40, 248)
         sheet.fill(QColor("#11151E"))
         painter = QPainter(sheet)
         painter.setPen(QColor("#CBD5E1"))
         painter.setFont(QFont("Sans Serif", 10, QFont.Bold))
         spec = PETS[pet_key]
-        painter.drawText(16, 22, f"{spec.display_name} ({spec.subtitle})")
+        painter.drawText(16, 22, f"{spec.display_name} 32×32 ({spec.subtitle})")
 
         for idx, (st_name, mood, alert, unread) in enumerate(states):
             w = PetWidget(pet_key=pet_key)
@@ -442,11 +517,11 @@ def render_preview_sheet(out_dir: Path) -> list[Path]:
             w.show()
             app.processEvents()
             grab = w.grab()
-            x = 20 + idx * 236
+            x = 20 + idx * 244
             painter.drawPixmap(x, 32, grab)
             painter.setPen(QColor("#94A3B8"))
             painter.setFont(QFont("Monospace", 9))
-            painter.drawText(x + 88, 216, st_name)
+            painter.drawText(x + 90, 240, st_name)
             w.close()
         painter.end()
         out_path = out_dir / f"preview_{pet_key}.png"

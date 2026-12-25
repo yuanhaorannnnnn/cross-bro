@@ -1,6 +1,6 @@
 # cross-bro (llms.txt)
 > Floating Linux X11 desktop companion monitoring Codex Desktop, Antigravity Desktop, and DSH Web.
-> Package: 0.1.0 | License: LicenseRef-MITNC-1.0 | Host: Linux X11 | Deps: Python 3.10+, PyQt5, libX11, optional wmctrl
+> Package: 0.2.0 | License: LicenseRef-MITNC-1.0 | Host: Linux X11 | Deps: Python 3.10+, PyQt5, libX11, optional wmctrl, paplay/pw-play/aplay
 
 ## Install & Verify
 - Run locally: `python3 run.py [--pet corgi|owl] [--demo]`
@@ -9,16 +9,17 @@
 - Tests: `python3 -m unittest discover -s tests -v`
 - Offscreen preview render: `python3 run.py --screenshot <out_dir>`
 
-## Read-Only Probe Sources
-- Codex Desktop: `~/.codex/state_5.sqlite` (`?mode=ro`) + tail of recent 15 unarchived rollouts + `/proc` process check.
-- Antigravity Desktop: `~/.gemini/antigravity/conversation_summaries.db` (`?mode=ro`) + `transcript.jsonl` tail (top 20 top-level chats) + `/proc` process check.
-- DSH Web: `~/.dsh/storages/session_projcache/sessions/*.json` + `session_auto_resume.json` (top 20 sessions) + `/proc` process check.
+## Read-Only Probe Sources & Session Jump
+- Codex Desktop: `~/.codex/state_5.sqlite` (`?mode=ro`) + top 15 unarchived rollouts; jumps via `codex://threads/<tid>` (or local `codex-mentions/jump.py` when present).
+- Antigravity Desktop: `~/.gemini/antigravity/conversation_summaries.db` (`?mode=ro`) + `transcript.jsonl` tail (top 20 top-level chats); jumps via local `antigravity-mentions/jump.py` when present, else `wmctrl`.
+- DSH Web: `~/.dsh/storages/session_projcache/sessions/*.json` + `session_auto_resume.json` (top 20 sessions); jumps via `http://127.0.0.1:3080/?codexSession=<sid>`.
 
-## Global Hotkeys & Keyboard Navigation
-- `Ctrl+Alt+P`: toggle the 3-harness panel, acquire X11 focus, highlight highest-priority harness (`waiting > done > working > first`).
-- `Ctrl+Alt+O`: cycle pixel pet (`corgi` <-> `owl`) in place without opening the panel.
-- Inside panel: `Up`/`Down` (`k`/`j`) select card, `Enter`/`Space` jump via `wmctrl -i -a`, `1`/`2`/`3` direct jump, `Esc` dismiss.
+## Features (v0.2)
+- 32x32 procedural pixel-art Corgi and ISAE-SUPAERO Owl with pointer-follow eyes, multi-frame idle/working/waiting/done/pat/sleep poses.
+- Per-pet synthesized WAV audio cues (`done`, `waiting`, `milestone`, `pat`) cached in `~/.cache/cross-bro/sounds/`.
+- Daily completion counter & 5m+ long-task milestone celebration stored in `~/.config/cross-bro/stats.json`.
+- Global X11 hotkeys: `Ctrl+Alt+P` (toggle panel + X11 focus), `Ctrl+Alt+O` (in-place pet cycle). Inside panel: `Up`/`Down` (`k`/`j`) select individual session, `Enter`/`Space` jump, `1`/`2`/`3` direct jump, `Esc` dismiss.
 
 ## Strict Boundaries
 - Strictly read-only against all harness files; zero client patching and zero harness config writes.
-- Config persisted only at `~/.config/cross-bro/config.json`; single-instance lock at `$XDG_RUNTIME_DIR/cross-bro-<uid>.lock`.
+- Config persisted only at `~/.config/cross-bro/config.json`; stats at `~/.config/cross-bro/stats.json`; single-instance lock at `$XDG_RUNTIME_DIR/cross-bro-<uid>.lock`.

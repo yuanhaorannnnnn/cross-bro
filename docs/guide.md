@@ -7,7 +7,7 @@ CrossBro is a floating Linux X11 desktop companion for monitoring **Codex Deskto
 ### Requirements
 - Linux X11 desktop (tested on Ubuntu GNOME X11)
 - Python 3.10+ with `PyQt5`
-- Optional: `wmctrl` (for one-click / Enter window jumping)
+- Optional: `wmctrl` (for window focusing / session jumping), `paplay` / `pw-play` / `aplay` (for per-pet audio cues)
 
 ### Run locally
 ```bash
@@ -47,29 +47,37 @@ CrossBro polls every 2.5s off the UI thread using strictly read-only local reads
 | **Antigravity Desktop** | `~/.gemini/antigravity/conversation_summaries.db` (`?mode=ro`) + `transcript.jsonl` tail (top 20 top-level chats) | `CASCADE_RUN_STATUS_RUNNING` / `not_fully_idle`; pending `ask_question` / approval |
 | **DSH Web** | `~/.dsh/storages/session_projcache/sessions/*.json` + `session_auto_resume.json` (top 20 sessions) | `openTurnStartSeq`, `openStep`, `pendingCalls`; active `userQuestions` / `actionCards` |
 
-### Status aggregation & transition alerts
-- Per-harness status rolls up by priority: `waiting` > `working` > `done` (20s post-completion highlight) > `idle` > `offline`.
-- When a session transitions `working → idle` or enters `waiting`, CrossBro triggers an animated reaction, speech bubble, and unread badge count.
-- Clicking a speech bubble or pressing `Enter` on a harness card jumps straight to that harness window via `wmctrl` (with `http://127.0.0.1:3080/` fallback for DSH Web).
+### Session-level jump
+- **Codex Desktop**: deep-links directly to `codex://threads/<tid>` (or reuses local `cross-at` jump helper when installed) and raises the window.
+- **Antigravity Desktop**: reuses local `cross-at` (`antigravity-mentions/jump.py`) when installed for exact `/c/<cid>` switching, with automatic `wmctrl` window-focus fallback.
+- **DSH Web**: opens `http://127.0.0.1:3080/?codexSession=<sessionId>` and focuses the DSH browser window.
 
-## Pets & keyboard flow
+### Daily stats & long-task milestones
+- Tracks daily completed turns per harness in `~/.config/cross-bro/stats.json` (shown as a compact `今日 ✓ N` pill in the panel header).
+- Tasks running 5+ minutes trigger a gold **long-task milestone** celebration bubble, extra sparkles, and a celebratory pet audio cue.
+
+## Pets, audio & keyboard flow
+
+### 32×32 pixel pets & interactions
+- **Corgi (柯基)** and **ISAE-SUPAERO Owl (*La Chouette*)** rendered on crisp 32×32 pixel grids (`96×96` on screen) with multi-frame `idle`, `working`, `waiting`, `done`, `pat`, and `sleep` animations.
+- Eyes glance smoothly left/right toward your mouse cursor when hovering nearby.
+- **Double-click** the pet (or right-click → `摸摸头`) to pat it: floating pixel hearts, happy squint, rotating quips with today's completed count, and a gentle pet chirp/coo.
+
+### Unified per-pet audio cues
+CrossBro synthesizes lightweight WAV cues locally (zero external audio dependencies, cached under `~/.cache/cross-bro/sounds/`) so it can serve as your single audio outlet across all three harnesses:
+- **Corgi**: warm puppy yip-chirp (`done` double-yip, `waiting` rising yip, `milestone` triple-yip + collar bell, `pat` soft chirp).
+- **ISAE-SUPAERO Owl**: mellow woody owl hoot (`done` "hoo — hoooo", `waiting` alert double-hoot, `milestone` hoot + chime, `pat` soft coo).
+- Toggle mute or test sound anytime from the right-click or tray menu.
 
 ### Global hotkeys (X11 via `libX11`)
-- **`Ctrl + Alt + P`**: toggle the 3-harness panel (raises CrossBro and focuses the panel immediately)
+- **`Ctrl + Alt + P`**: toggle the 3-harness panel (raises CrossBro, acquires X11 focus, highlights the most urgent session)
 - **`Ctrl + Alt + O`**: switch pet in place (`Corgi` ↔ `ISAE-SUPAERO Owl`) without opening the panel
 
 ### Panel keyboard navigation
-When the panel opens, CrossBro automatically highlights the most urgent harness (`waiting` > `done` > `working` > first):
-- **`↑` / `↓`** (or `k` / `j`): move selection across Codex, Antigravity, and DSH
-- **`Enter` / `Space`**: jump straight to the selected harness window and close the panel
-- **`1` / `2` / `3`**: direct jump to Codex / Antigravity / DSH
+- **`↑` / `↓`** (or `k` / `j`): move selection across individual sessions
+- **`Enter` / `Space`**: jump straight to the selected session and close the panel
+- **`1` / `2` / `3`**: jump straight to the primary session of Codex / Antigravity / DSH
 - **`Esc`** (or **`Ctrl + Alt + P`**): close the panel
-
-### Mouse controls
-- **Left-click pet**: toggle panel
-- **Left-drag pet**: reposition anywhere on screen (persisted in `~/.config/cross-bro/config.json`)
-- **Left-click speech bubble**: jump straight to the alerting harness
-- **Right-click pet / tray icon**: switch pet, show/hide pet, toggle always-on-top, quit
 
 ## Boundaries & tests
 
