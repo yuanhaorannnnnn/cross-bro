@@ -50,7 +50,7 @@ CrossBro polls every 2.5s off the UI thread using strictly read-only local reads
 ### Session-level jump
 - **Codex Desktop**: deep-links directly to `codex://threads/<tid>` (or reuses local `cross-at` jump helper when installed) and raises the window.
 - **Antigravity Desktop**: reuses local `cross-at` (`antigravity-mentions/jump.py`) when installed for exact `/c/<cid>` switching, with automatic `wmctrl` window-focus fallback.
-- **DSH Web**: opens `http://127.0.0.1:3080/?codexSession=<sessionId>` and focuses the DSH browser window.
+- **DSH Web**: focuses the existing DeepSeek Harness browser window via `wmctrl` without spawning duplicate tabs; only opens `http://127.0.0.1:3080/?codexSession=<sessionId>` when no browser window is open.
 
 ### Daily stats & long-task milestones
 - Tracks daily completed turns per harness in `~/.config/cross-bro/stats.json` (shown as a compact `今日 ✓ N` pill in the panel header).

@@ -7,4 +7,5 @@ build/
 .venv/
 *.log
 *.png
-!docs/*.png
+!docs/**/*.png
+!docs/**/*.gif

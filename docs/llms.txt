@@ -12,7 +12,7 @@
 ## Read-Only Probe Sources & Session Jump
 - Codex Desktop: `~/.codex/state_5.sqlite` (`?mode=ro`) + top 15 unarchived rollouts; jumps via `codex://threads/<tid>` (or local `codex-mentions/jump.py` when present).
 - Antigravity Desktop: `~/.gemini/antigravity/conversation_summaries.db` (`?mode=ro`) + `transcript.jsonl` tail (top 20 top-level chats); jumps via local `antigravity-mentions/jump.py` when present, else `wmctrl`.
-- DSH Web: `~/.dsh/storages/session_projcache/sessions/*.json` + `session_auto_resume.json` (top 20 sessions); jumps via `http://127.0.0.1:3080/?codexSession=<sid>`.
+- DSH Web: `~/.dsh/storages/session_projcache/sessions/*.json` + `session_auto_resume.json` (top 20 sessions); focuses existing DSH browser window via `wmctrl` (no duplicate tabs), opening `http://127.0.0.1:3080/?codexSession=<sid>` only if no browser window is found.
 
 ## Features (v0.2)
 - 32x32 procedural pixel-art Corgi and ISAE-SUPAERO Owl with pointer-follow eyes, multi-frame idle/working/waiting/done/pat/sleep poses.

@@ -244,11 +244,11 @@ def _jump_dsh_session(session_id: str, env: dict[str, str]) -> bool:
 
 
 def focus_harness(harness_key: str, session_id: str = "") -> tuple[bool, str]:
-    """Jump to an exact session when supported, otherwise focus the harness window."""
+    """Jump to an exact session when native without spawning duplicate tabs, else focus window."""
     env = _desktop_env()
     wmctrl = shutil.which("wmctrl")
 
-    # 1) Session-level navigation where supported
+    # 1) Native session-level navigation for desktop apps (no duplicate browser tabs)
     if session_id:
         if harness_key == "codex" and _jump_codex_session(session_id, env):
             if wmctrl:
@@ -260,20 +260,16 @@ def focus_harness(harness_key: str, session_id: str = "") -> tuple[bool, str]:
         if harness_key == "antigravity" and _jump_antigravity_session(session_id, env):
             return True, f"已跳转到 Antigravity 对话 ({session_id[:8]})"
 
-        if harness_key == "dsh" and _jump_dsh_session(session_id, env):
-            if wmctrl:
-                wid = find_harness_window("dsh", env=env)
-                if wid:
-                    _activate_wid(wmctrl, wid, env)
-            return True, f"已打开 DSH 对话 ({session_id[:16]})"
-
-    # 2) Window-level focus fallback
+    # 2) Prefer focusing the existing harness / DSH browser window (avoids spawning extra tabs)
     if wmctrl:
         wid = find_harness_window(harness_key, env=env)
         if wid and _activate_wid(wmctrl, wid, env):
             return True, f"已切换到 {harness_key} ({wid})"
 
+    # 3) Only open a new DSH browser tab if no existing DSH / browser window was found
     if harness_key == "dsh":
+        if session_id and _jump_dsh_session(session_id, env):
+            return True, f"已打开 DSH 对话 ({session_id[:16]})"
         xdg_open = shutil.which("xdg-open")
         if xdg_open:
             try:

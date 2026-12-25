@@ -13,9 +13,17 @@ PETS:     32×32 CORGI / ISAE-SUPAERO OWL · PER-PET AUDIO
 ~~~
 ```
 
+<p align="center">
+  <img src="docs/assets/pets-live.gif" alt="CrossBro live pixel pets — Corgi and ISAE-SUPAERO Owl" width="880" />
+</p>
+
 **START HERE**
 
 - [Quick start & autostart](docs/guide.md#quick-start) · run locally or install as a `systemd --user` service
-- [How it works](docs/guide.md#how-it-works) · read-only probes, session-level jump across Codex, Antigravity & DSH, daily stats & long-task milestones
+- [How it works](docs/guide.md#how-it-works) · read-only probes, session/window jump, daily stats & long-task milestones
 - [Pets, audio & keyboard flow](docs/guide.md#pets-audio--keyboard-flow) · 32×32 Corgi & ISAE-SUPAERO Owl, per-pet sounds, patting, `Ctrl+Alt+P` + `↑/↓/Enter`
 - [中文说明](docs/guide.zh-CN.md) · [Agent reference](docs/llms.txt) · [Sister repos: cross>](https://github.com/yuanhaorannnnnn/cross-to) · [cross@](https://github.com/yuanhaorannnnnn/cross-at) · [MIT + NO CLAUDE (MITNC-1.0)](LICENSE)
+
+<p align="center">
+  <img src="docs/assets/overview.png" alt="CrossBro keyboard session switcher and all 6 moods for Corgi and ISAE-SUPAERO Owl" width="880" />
+</p>

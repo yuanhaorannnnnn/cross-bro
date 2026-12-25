@@ -37,7 +37,7 @@ systemctl --user stop cross-bro.service
 - **对话级精准跳转**：
   - **Codex Desktop**：通过 `codex://threads/<tid>`（已装 `cross-at` 时优先复用快速侧栏跳转）直达具体线程。
   - **Antigravity Desktop**：本机装有 `cross-at` 时复用 `antigravity-mentions/jump.py` 直达具体 `/c/<cid>` 对话，否则自动降级为窗口置顶。
-  - **DSH Web**：通过 `http://127.0.0.1:3080/?codexSession=<sessionId>` 直达具体会话并激活窗口。
+  - **DSH Web**：优先直接聚焦你已打开的 DeepSeek Harness 浏览器窗口（不重复新开标签页）；仅当未找到浏览器窗口时才打开 `http://127.0.0.1:3080/?codexSession=<sessionId>`。
 - **今日完成计数 & 长程任务彩蛋**：自动记录每日各端完成轮次（面板顶部 `今日 ✓ N`），单次持续 ≥ 5 分钟的长程任务完成时触发金色气泡、星星特效与专属庆祝音效。
 
 ## 宠物、提示音与快捷键
