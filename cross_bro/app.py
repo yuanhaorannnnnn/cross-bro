@@ -27,7 +27,7 @@ from .models import (
 from .probes import probe_all
 from .sprites import PETS
 from .ui import PetWidget, StatusDrawer, make_tray_icon
-from .window_focus import focus_harness
+from .window_focus import focus_harness, focus_window_id
 
 
 CONFIG_PATH = Path.home() / ".config" / "cross-bro" / "config.json"
@@ -133,10 +133,9 @@ class CrossBroController(QObject):
         self._poll_timer.timeout.connect(self._request_poll)
         self._poll_timer.start(2500)
 
-        # Global X11 hotkeys: Ctrl+Alt+P (panel/summon), Ctrl+Alt+H (hide/show), Ctrl+Alt+O (switch pet)
+        # Global X11 hotkeys: Ctrl+Alt+P (toggle panel), Ctrl+Alt+O (switch pet in place)
         self._hotkeys = X11HotkeyListener([
             ("toggle_panel", "p", CONTROL_MASK | MOD1_MASK),
-            ("toggle_visibility", "h", CONTROL_MASK | MOD1_MASK),
             ("cycle_pet", "o", CONTROL_MASK | MOD1_MASK),
         ])
         self._hotkeys.hotkey_triggered.connect(self._on_hotkey)
@@ -172,10 +171,10 @@ class CrossBroController(QObject):
         tray = QSystemTrayIcon(make_tray_icon(self._pet.pet_key), self)
         tray.setToolTip("CrossBro — Codex / Antigravity / DSH")
         menu = QMenu()
-        a_show = menu.addAction("显示 / 隐藏宠物  (Ctrl+Alt+H)")
-        a_show.triggered.connect(self.toggle_visibility)
-        a_drawer = menu.addAction("打开 / 收起状态面板  (Ctrl+Alt+P)")
+        a_drawer = menu.addAction("展开 / 收起状态面板  (Ctrl+Alt+P)")
         a_drawer.triggered.connect(self.summon_or_toggle_panel)
+        a_show = menu.addAction("显示 / 隐藏宠物")
+        a_show.triggered.connect(self.toggle_visibility)
         menu.addSeparator()
         for key in ("corgi", "owl"):
             a = menu.addAction(f"切换宠物：{PETS[key].display_name}")
@@ -195,8 +194,6 @@ class CrossBroController(QObject):
     def _on_hotkey(self, action: str) -> None:
         if action == "toggle_panel":
             self.summon_or_toggle_panel()
-        elif action == "toggle_visibility":
-            self.toggle_visibility()
         elif action == "cycle_pet":
             self.cycle_pet()
 
@@ -209,6 +206,16 @@ class CrossBroController(QObject):
         else:
             self._pet.raise_()
             self._pet.toggle_drawer()
+        if self._drawer.isVisible():
+            # Ensure GNOME X11 gives immediate keyboard focus to the drawer
+            QTimer.singleShot(30, self._focus_drawer)
+
+    def _focus_drawer(self) -> None:
+        if self._drawer.isVisible():
+            self._drawer.raise_()
+            self._drawer.activateWindow()
+            self._drawer.setFocus()
+            focus_window_id(int(self._drawer.winId()))
 
     def toggle_visibility(self) -> None:
         if self._pet.isVisible():

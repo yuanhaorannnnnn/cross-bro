@@ -7,7 +7,7 @@ name = "cross-bro"
 version = "0.1.0"
 description = "Floating Linux X11 desktop companion monitoring Codex Desktop, Antigravity Desktop, and DSH Web."
 readme = "README.md"
-license = { text = "MIT" }
+license = { text = "LicenseRef-MITNC-1.0" }
 requires-python = ">=3.10"
 dependencies = ["PyQt5>=5.15"]
 

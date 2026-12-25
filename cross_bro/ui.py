@@ -68,21 +68,24 @@ class ClickableCard(QFrame):
 
 
 class StatusDrawer(QWidget):
-    """Floating compact panel showing all 3 harnesses, pet selector, and demo controls."""
+    """Floating compact panel showing all 3 harnesses with full keyboard navigation."""
 
     pet_selected = pyqtSignal(str)
     demo_triggered = pyqtSignal(str)  # "working" | "done" | "waiting" | "live"
     clear_alerts_requested = pyqtSignal()
     harness_clicked = pyqtSignal(str)
 
+    CARD_ORDER = ("codex", "antigravity", "dsh")
+
     def __init__(self, initial_pet: str = "corgi") -> None:
         super().__init__(None)
         self.setWindowFlags(
             Qt.FramelessWindowHint
             | Qt.WindowStaysOnTopHint
-            | Qt.Tool
+            | Qt.Dialog
         )
         self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setFocusPolicy(Qt.StrongFocus)
         self.setFixedWidth(356)
 
         self._pet_key = initial_pet
@@ -91,6 +94,7 @@ class StatusDrawer(QWidget):
         self._cards: dict[str, dict] = {}
         self._pet_buttons: dict[str, QPushButton] = {}
         self._demo_buttons: dict[str, QPushButton] = {}
+        self._selected_idx = 0
 
         self._build_ui()
 
@@ -126,6 +130,7 @@ class StatusDrawer(QWidget):
         close_btn = QPushButton("×")
         close_btn.setObjectName("closeBtn")
         close_btn.setFixedSize(24, 24)
+        close_btn.setFocusPolicy(Qt.NoFocus)
         close_btn.setCursor(Qt.PointingHandCursor)
         close_btn.clicked.connect(self.hide)
         header.addWidget(close_btn)
@@ -139,6 +144,7 @@ class StatusDrawer(QWidget):
             btn = QPushButton(spec.display_name)
             btn.setObjectName("petSwitchBtn")
             btn.setCheckable(True)
+            btn.setFocusPolicy(Qt.NoFocus)
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(lambda _checked=False, k=key: self.pet_selected.emit(k))
             pet_bar.addWidget(btn, 1)
@@ -164,7 +170,7 @@ class StatusDrawer(QWidget):
         sep.setObjectName("divider")
         root.addWidget(sep)
 
-        hotkey_lbl = QLabel("快捷键：Ctrl+Alt+P 面板 · Ctrl+Alt+H 显隐 · Ctrl+Alt+O 换宠")
+        hotkey_lbl = QLabel("↑↓ 选择 · Enter 跳转 · Esc 关闭 · Ctrl+Alt+O 换宠")
         hotkey_lbl.setObjectName("hotkeyHint")
         hotkey_lbl.setAlignment(Qt.AlignCenter)
         root.addWidget(hotkey_lbl)
@@ -231,8 +237,10 @@ class StatusDrawer(QWidget):
             "dot": dot,
             "name": name_lbl,
             "chip": chip,
+            "jump": jump_lbl,
             "rows": session_rows,
             "footer": footer_lbl,
+            "status": HarnessStatus.OFFLINE,
         }
 
     def _apply_styles(self) -> None:
@@ -378,23 +386,8 @@ class StatusDrawer(QWidget):
                 f"border-radius: 6px; padding: 1px 6px; font-size: 10px; font-weight: 700;"
             )
 
-            border_col = "rgba(148, 163, 184, 30)"
-            hover_border = "rgba(148, 163, 184, 110)"
-            if snap.status == HarnessStatus.WAITING:
-                border_col = "rgba(245, 166, 35, 165)"
-                hover_border = "rgba(245, 166, 35, 235)"
-            elif snap.status == HarnessStatus.DONE:
-                border_col = "rgba(52, 211, 153, 150)"
-                hover_border = "rgba(52, 211, 153, 230)"
-            elif snap.status == HarnessStatus.WORKING:
-                border_col = "rgba(56, 189, 248, 125)"
-                hover_border = "rgba(56, 189, 248, 220)"
-            card["frame"].setStyleSheet(
-                f"#harnessCard {{ background: rgba(26, 32, 44, 220); "
-                f"border: 1px solid {border_col}; border-radius: 10px; }}"
-                f"#harnessCard:hover {{ background: rgba(36, 45, 62, 238); "
-                f"border: 1px solid {hover_border}; }}"
-            )
+            card["status"] = snap.status
+            self._style_card(snap.key)
 
             # Pick up to 3 representative sessions: waiting -> working -> newest idle
             waiting_s = [s for s in snap.sessions if s.status == HarnessStatus.WAITING]
@@ -437,6 +430,98 @@ class StatusDrawer(QWidget):
                 card["footer"].setVisible(False)
 
         self.adjustSize()
+
+    def _style_card(self, key: str) -> None:
+        card = self._cards.get(key)
+        if not card:
+            return
+        status = card["status"]
+        selected = (self.CARD_ORDER[self._selected_idx] == key)
+
+        border_col = "rgba(148, 163, 184, 34)"
+        hover_border = "rgba(148, 163, 184, 120)"
+        if status == HarnessStatus.WAITING:
+            border_col = "rgba(245, 166, 35, 165)"
+            hover_border = "rgba(245, 166, 35, 235)"
+        elif status == HarnessStatus.DONE:
+            border_col = "rgba(52, 211, 153, 150)"
+            hover_border = "rgba(52, 211, 153, 230)"
+        elif status == HarnessStatus.WORKING:
+            border_col = "rgba(56, 189, 248, 125)"
+            hover_border = "rgba(56, 189, 248, 220)"
+
+        if selected:
+            bg = "rgba(42, 54, 76, 245)"
+            border = "2px solid #7DD3FC"
+            card["jump"].setText("↵")
+            card["jump"].setStyleSheet("color: #7DD3FC; font-size: 13px; font-weight: 700; padding-left: 2px;")
+        else:
+            bg = "rgba(26, 32, 44, 220)"
+            border = f"1px solid {border_col}"
+            card["jump"].setText("↗")
+            card["jump"].setStyleSheet("color: #64748B; font-size: 12px; font-weight: 700; padding-left: 2px;")
+
+        card["frame"].setStyleSheet(
+            f"#harnessCard {{ background: {bg}; border: {border}; border-radius: 10px; }}"
+            f"#harnessCard:hover {{ background: rgba(38, 49, 68, 242); border: 1px solid {hover_border}; }}"
+        )
+
+    def select_default_harness(self) -> None:
+        """Highlight the most urgent harness (waiting > done > working > first)."""
+        priority = {
+            HarnessStatus.WAITING: 0,
+            HarnessStatus.DONE: 1,
+            HarnessStatus.WORKING: 2,
+            HarnessStatus.IDLE: 3,
+            HarnessStatus.OFFLINE: 4,
+        }
+        best_idx = 0
+        best_rank = 99
+        for idx, key in enumerate(self.CARD_ORDER):
+            card = self._cards.get(key)
+            rank = priority.get(card["status"], 4) if card else 4
+            if rank < best_rank:
+                best_rank = rank
+                best_idx = idx
+        self.set_selected_index(best_idx)
+
+    def set_selected_index(self, idx: int) -> None:
+        self._selected_idx = idx % len(self.CARD_ORDER)
+        for key in self.CARD_ORDER:
+            self._style_card(key)
+
+    def move_selection(self, delta: int) -> None:
+        self.set_selected_index(self._selected_idx + delta)
+
+    @property
+    def selected_harness_key(self) -> str:
+        return self.CARD_ORDER[self._selected_idx]
+
+    def keyPressEvent(self, event) -> None:
+        key = event.key()
+        if key in (Qt.Key_Up, Qt.Key_K):
+            self.move_selection(-1)
+            event.accept()
+        elif key in (Qt.Key_Down, Qt.Key_J):
+            self.move_selection(1)
+            event.accept()
+        elif key in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            self.harness_clicked.emit(self.selected_harness_key)
+            event.accept()
+        elif key == Qt.Key_1:
+            self.harness_clicked.emit(self.CARD_ORDER[0])
+            event.accept()
+        elif key == Qt.Key_2:
+            self.harness_clicked.emit(self.CARD_ORDER[1])
+            event.accept()
+        elif key == Qt.Key_3:
+            self.harness_clicked.emit(self.CARD_ORDER[2])
+            event.accept()
+        elif key == Qt.Key_Escape:
+            self.hide()
+            event.accept()
+        else:
+            super().keyPressEvent(event)
 
     def position_near(self, anchor_rect) -> None:
         self.adjustSize()
@@ -767,9 +852,12 @@ class PetWidget(QWidget):
                     self._active_alert = None
                 self._drawer.clear_alerts_requested.emit()
                 self.update()
+            self._drawer.select_default_harness()
             self._drawer.position_near(self.frameGeometry())
             self._drawer.show()
             self._drawer.raise_()
+            self._drawer.activateWindow()
+            self._drawer.setFocus(Qt.ActiveWindowFocusReason)
 
     def _toggle_on_top(self, checked: bool) -> None:
         self._always_on_top = checked

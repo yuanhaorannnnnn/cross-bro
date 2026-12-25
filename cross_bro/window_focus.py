@@ -118,6 +118,14 @@ def find_harness_window(harness_key: str, env: Optional[dict[str, str]] = None) 
     return None
 
 
+def focus_window_id(win_id: int) -> bool:
+    """Explicitly activate an X11 window ID so global hotkey popups receive keyboard focus."""
+    wmctrl = shutil.which("wmctrl")
+    if not wmctrl or not win_id:
+        return False
+    return _activate_wid(wmctrl, hex(win_id), _desktop_env())
+
+
 def focus_harness(harness_key: str) -> tuple[bool, str]:
     """Bring the target harness window to the front. Returns (ok, message)."""
     env = _desktop_env()

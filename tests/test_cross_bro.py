@@ -84,6 +84,27 @@ class TestCrossBro(unittest.TestCase):
         self.assertEqual(parsed[0][2], "ChatGPT")
         self.assertEqual(parsed[2][2], "Session — DeepSeek Harness - Google Chrome")
 
+    def test_drawer_keyboard_selection_and_priority(self) -> None:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt5.QtWidgets import QApplication
+        from cross_bro.ui import StatusDrawer
+
+        _app = QApplication.instance() or QApplication(["cross-bro-test"])
+        drawer = StatusDrawer(initial_pet="corgi")
+        drawer.update_snapshots([
+            HarnessSnapshot("codex", "Codex Desktop", "C", "#4FD1C5", True, HarnessStatus.IDLE),
+            HarnessSnapshot("antigravity", "Antigravity", "A", "#7AA2F7", True, HarnessStatus.WORKING, 1, 0),
+            HarnessSnapshot("dsh", "DSH Web", "D", "#F6AD55", True, HarnessStatus.WAITING, 0, 1),
+        ])
+        drawer.select_default_harness()
+        # Waiting (dsh) should be selected by default
+        self.assertEqual(drawer.selected_harness_key, "dsh")
+        drawer.move_selection(1)
+        self.assertEqual(drawer.selected_harness_key, "codex")
+        drawer.move_selection(-1)
+        self.assertEqual(drawer.selected_harness_key, "dsh")
+        drawer.close()
+
 
 if __name__ == "__main__":
     unittest.main()

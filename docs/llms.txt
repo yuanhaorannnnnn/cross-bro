@@ -1,0 +1,24 @@
+# cross-bro (llms.txt)
+> Floating Linux X11 desktop companion monitoring Codex Desktop, Antigravity Desktop, and DSH Web.
+> Package: 0.1.0 | License: LicenseRef-MITNC-1.0 | Host: Linux X11 | Deps: Python 3.10+, PyQt5, libX11, optional wmctrl
+
+## Install & Verify
+- Run locally: `python3 run.py [--pet corgi|owl] [--demo]`
+- Autostart service: `./scripts/install-systemd.sh [/path/to/python3]` -> `~/.config/systemd/user/cross-bro.service` (`WantedBy=graphical-session.target`)
+- Uninstall service: `./scripts/uninstall-systemd.sh`
+- Tests: `python3 -m unittest discover -s tests -v`
+- Offscreen preview render: `python3 run.py --screenshot <out_dir>`
+
+## Read-Only Probe Sources
+- Codex Desktop: `~/.codex/state_5.sqlite` (`?mode=ro`) + tail of recent 15 unarchived rollouts + `/proc` process check.
+- Antigravity Desktop: `~/.gemini/antigravity/conversation_summaries.db` (`?mode=ro`) + `transcript.jsonl` tail (top 20 top-level chats) + `/proc` process check.
+- DSH Web: `~/.dsh/storages/session_projcache/sessions/*.json` + `session_auto_resume.json` (top 20 sessions) + `/proc` process check.
+
+## Global Hotkeys & Keyboard Navigation
+- `Ctrl+Alt+P`: toggle the 3-harness panel, acquire X11 focus, highlight highest-priority harness (`waiting > done > working > first`).
+- `Ctrl+Alt+O`: cycle pixel pet (`corgi` <-> `owl`) in place without opening the panel.
+- Inside panel: `Up`/`Down` (`k`/`j`) select card, `Enter`/`Space` jump via `wmctrl -i -a`, `1`/`2`/`3` direct jump, `Esc` dismiss.
+
+## Strict Boundaries
+- Strictly read-only against all harness files; zero client patching and zero harness config writes.
+- Config persisted only at `~/.config/cross-bro/config.json`; single-instance lock at `$XDG_RUNTIME_DIR/cross-bro-<uid>.lock`.
