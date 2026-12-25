@@ -147,9 +147,9 @@ class CrossBroController(QObject):
         self._poll_timer.timeout.connect(self._request_poll)
         self._poll_timer.start(2500)
 
-        # Global X11 hotkeys: Ctrl+Alt+P (toggle panel), Ctrl+Alt+O (switch pet in place)
+        # Global X11 hotkeys: Ctrl+Alt+B (toggle panel), Ctrl+Alt+O (switch pet in place)
         self._hotkeys = X11HotkeyListener([
-            ("toggle_panel", "p", CONTROL_MASK | MOD1_MASK),
+            ("toggle_panel", "b", CONTROL_MASK | MOD1_MASK),
             ("cycle_pet", "o", CONTROL_MASK | MOD1_MASK),
         ])
         self._hotkeys.hotkey_triggered.connect(self._on_hotkey)
@@ -185,7 +185,7 @@ class CrossBroController(QObject):
         tray = QSystemTrayIcon(make_tray_icon(self._pet.pet_key), self)
         tray.setToolTip("CrossBro — Codex / Antigravity / DSH")
         menu = QMenu()
-        a_drawer = menu.addAction("展开 / 收起状态面板  (Ctrl+Alt+P)")
+        a_drawer = menu.addAction("展开 / 收起状态面板  (Ctrl+Alt+B)")
         a_drawer.triggered.connect(self.summon_or_toggle_panel)
         a_pat = menu.addAction("摸摸头")
         a_pat.triggered.connect(self.on_pet_patted)

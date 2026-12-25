@@ -59,7 +59,7 @@ CrossBro polls every 2.5s off the UI thread using strictly read-only local reads
 ## Pets, audio & keyboard flow
 
 ### 32×32 pixel pets & interactions
-- **Corgi (柯基)**, **ISAE-SUPAERO Owl (*La Chouette*)**, and **Pikachu (皮卡丘)** rendered on crisp 32×32 pixel grids (`96×96` on screen) with multi-frame `idle`, `working`, `waiting`, `done`, `pat`, and `sleep` animations.
+- **Corgi (柯基)**, **ISAE-SUPAERO Owl (*La Chouette*)**, and **Blue-Cape Pikachu (蓝披风皮卡丘)** rendered on crisp 32×32 pixel grids (`96×96` on screen) with multi-frame `idle`, `working`, `waiting`, `done`, `pat`, and `sleep` animations.
 - Eyes glance smoothly left/right toward your mouse cursor when hovering nearby.
 - **Double-click** the pet (or right-click → `摸摸头`) to pat it: floating pixel hearts, happy squint, rotating quips with today's completed count, and a gentle pet chirp/coo.
 
@@ -71,14 +71,14 @@ CrossBro synthesizes lightweight WAV cues locally (zero external audio dependenc
 - Toggle mute or test sound anytime from the right-click or tray menu.
 
 ### Global hotkeys (X11 via `libX11`)
-- **`Ctrl + Alt + P`**: toggle the 3-harness panel (raises CrossBro, acquires X11 focus, highlights the most urgent session)
+- **`Ctrl + Alt + B`**: toggle the 3-harness panel (raises CrossBro, acquires X11 focus, highlights the most urgent session)
 - **`Ctrl + Alt + O`**: switch pet in place (`Corgi` → `ISAE-SUPAERO Owl` → `Pikachu`) without opening the panel
 
 ### Panel keyboard navigation
 - **`↑` / `↓`** (or `k` / `j`): move selection across individual sessions
 - **`Enter` / `Space`**: jump straight to the selected session and close the panel
 - **`1` / `2` / `3`**: jump straight to the primary session of Codex / Antigravity / DSH
-- **`Esc`** (or **`Ctrl + Alt + P`**): close the panel
+- **`Esc`** (or **`Ctrl + Alt + B`**): close the panel
 
 ## Boundaries & tests
 

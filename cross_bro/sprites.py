@@ -566,7 +566,7 @@ def _draw_owl(mood: PetMood, phase: int, look: int) -> _PixelCanvas:
 
 
 # ---------------------------------------------------------------------------
-# 32x32 Chunky Chibi Pikachu (matching the exact v0.1/v0.2 chibi proportions)
+# 32x32 Chunky Chibi Blue-Cape Pikachu (classic special blue cape + gold clasp)
 # ---------------------------------------------------------------------------
 def _draw_pikachu(mood: PetMood, phase: int, look: int) -> _PixelCanvas:
     c = _PixelCanvas(32, 32)
@@ -582,23 +582,30 @@ def _draw_pikachu(mood: PetMood, phase: int, look: int) -> _PixelCanvas:
     MOUTH = "#E8657A"
     EYE = "#191412"
     SPARK = "#FFFFFF"
+    # Royal sapphire-blue cape palette
+    CAPE_D = "#173780"
+    CAPE_M = "#255CE0"
+    CAPE_H = "#5B92FF"
+    CLASP = "#FACC15"
+    CLASP_H = "#FEF08A"
 
-    # Sleep / offline: cozy curled yellow loaf with black-tipped ears & lightning tail
+    # Sleep / offline: cozy curled yellow loaf tucked under its blue cape blanket!
     if mood in (PetMood.SLEEP, PetMood.OFFLINE):
         breath = 1 if (mood == PetMood.SLEEP and phase in (2, 3)) else 0
         by = 12 + breath
-        # Lightning bolt tail tucked on right
-        c.rect(24, by + 11, 2, 2, BROWN)
-        c.rect(25, by + 8, 3, 4, Y_M)
-        c.rect(27, by + 6, 3, 4, Y_M)
-        c.rect(28, by + 6, 2, 2, Y_H)
-        # Curled plump body
-        c.rrect(5, by + 6, 20, 11, Y_M, cut=2)
-        c.rect(7, by + 6, 16, 2, Y_H)
-        c.rect(6, by + 15, 18, 2, Y_D)
-        # Subtle brown back stripe
-        c.rect(6, by + 12, 3, 2, BROWN)
-        # Relaxed long black-tipped ears resting back
+        # Lightning bolt tail peeking out on right
+        c.rect(25, by + 11, 2, 2, BROWN)
+        c.rect(26, by + 8, 3, 4, Y_M)
+        c.rect(28, by + 6, 3, 4, Y_M)
+        c.rect(29, by + 6, 2, 2, Y_H)
+        # Curled body draped in cozy blue cape blanket
+        c.rrect(4, by + 6, 22, 11, CAPE_M, cut=2)
+        c.rect(6, by + 6, 18, 2, CAPE_H)
+        c.rect(5, by + 15, 20, 2, CAPE_D)
+        # Yellow tummy & stubby paws peeking beneath cape
+        c.rrect(8, by + 13, 14, 4, Y_M, cut=1)
+        c.rect(9, by + 16, 12, 1, Y_D)
+        # Relaxed black-tipped ears
         c.rrect(4, by - 1, 6, 5, Y_M, cut=1)
         c.rect(4, by - 1, 3, 2, TIP)
         c.rrect(20, by - 1, 6, 5, Y_M, cut=1)
@@ -606,14 +613,16 @@ def _draw_pikachu(mood: PetMood, phase: int, look: int) -> _PixelCanvas:
         # Wide chubby head
         c.rrect(6, by + 2, 19, 11, Y_M, cut=2)
         c.rect(9, by + 2, 13, 2, Y_H)
-        # Peaceful closed eyes
+        # Peaceful closed eyes + red cheeks
         c.rect(9, by + 8, 4, 1, EYE)
         c.rect(18, by + 8, 4, 1, EYE)
-        # Rosy red electric cheeks
         c.rrect(7, by + 9, 3, 3, CHEEK, cut=1)
         c.rrect(21, by + 9, 3, 3, CHEEK, cut=1)
-        # Tiny nose
         c.rect(15, by + 9, 1, 1, EYE)
+        # Blue cape collar + gold clasp
+        c.rect(9, by + 12, 13, 2, CAPE_M)
+        c.rect(14, by + 12, 3, 2, CLASP)
+        c.px(15, by + 12, CLASP_H)
         c.outline(OUT)
         return c
 
@@ -621,6 +630,7 @@ def _draw_pikachu(mood: PetMood, phase: int, look: int) -> _PixelCanvas:
     ear_l = 0
     ear_r = 0
     tail_dy = 0
+    cape_billow = 0
     paw_up = False
     feet_spread = 0
     eyes_mode = "open"
@@ -638,10 +648,12 @@ def _draw_pikachu(mood: PetMood, phase: int, look: int) -> _PixelCanvas:
         elif phase == 4:
             ear_l = -1
             tail_dy = -1
+            cape_billow = 1
     elif mood == PetMood.WORKING:
         cheek_glow = (phase % 2 == 0)
         mouth_open = True
         feet_spread = 1
+        cape_billow = 2 if (phase % 2 == 0) else 1
         if phase % 4 == 0:
             dy = -1
             tail_dy = -1
@@ -657,6 +669,7 @@ def _draw_pikachu(mood: PetMood, phase: int, look: int) -> _PixelCanvas:
         cheek_glow = (phase % 2 == 0)
         paw_up = True
         feet_spread = 1
+        cape_billow = 2 if (phase % 2 == 0) else 1
         if phase % 2 == 0:
             dy = -2
             ear_l = -1
@@ -670,6 +683,7 @@ def _draw_pikachu(mood: PetMood, phase: int, look: int) -> _PixelCanvas:
         cheek_glow = True
         paw_up = True
         feet_spread = 2
+        cape_billow = 2 if (phase % 2 == 0) else 1
         if phase % 2 == 0:
             dy = -2
             tail_dy = -2
@@ -682,30 +696,43 @@ def _draw_pikachu(mood: PetMood, phase: int, look: int) -> _PixelCanvas:
         ear_l = 2
         ear_r = 2
         tail_dy = -2 if (phase % 2 == 0) else 1
+        cape_billow = 1 if (phase % 2 == 0) else 0
 
-    # Iconic zigzag lightning-bolt tail on right (behind body)
+    by = 18 + dy
+
+    # Iconic zigzag lightning-bolt tail peeking out behind the cape on right
     ty = 18 + dy + tail_dy
-    c.rect(23, ty + 5, 3, 2, BROWN)
+    c.rect(24, ty + 5, 2, 2, BROWN)
     c.rect(25, ty + 2, 3, 4, Y_M)
     c.rect(27, ty - 2, 4, 5, Y_M)
     c.rect(28, ty - 2, 2, 2, Y_H)
     c.px(27, ty + 2, Y_D)
 
-    # Plump chunky Pikachu torso (exact v0.1 chibi height/width ratio!)
-    by = 18 + dy
-    c.rrect(7, by, 17, 10, Y_M, cut=2)
-    c.rect(8, by + 8, 15, 2, Y_D)
-    # Subtle brown side back-stripe hint
-    c.rect(7, by + 4, 2, 2, BROWN)
-    c.rect(7, by + 7, 2, 1, BROWN)
+    # Flowing Royal Blue Cape behind shoulders & fluttering out to the sides!
+    c.rrect(5 - cape_billow, by, 21 + cape_billow * 2, 10, CAPE_M, cut=2)
+    c.rect(6 - cape_billow, by + 1, 3 + cape_billow, 7, CAPE_H)
+    c.rect(22, by + 1, 3 + cape_billow, 7, CAPE_H)
+    c.rect(6 - cape_billow, by + 8, 19 + cape_billow * 2, 2, CAPE_D)
+
+    # Plump chunky Pikachu torso centered inside the cape
+    c.rrect(8, by + 1, 15, 9, Y_M, cut=2)
+    c.rect(9, by + 8, 13, 2, Y_D)
 
     # Cute front paws (tucked on tummy or raised happily)
     if paw_up:
         c.rrect(5, by + 1, 3, 3, Y_M, cut=1)
         c.rrect(23, by + 1, 3, 3, Y_M, cut=1)
     else:
-        c.rect(10, by + 3, 2, 3, Y_D)
-        c.rect(19, by + 3, 2, 3, Y_D)
+        c.rect(10, by + 4, 2, 3, Y_D)
+        c.rect(19, by + 4, 2, 3, Y_D)
+
+    # Royal blue cape collar draping across neck + bright gold clasp!
+    c.rect(7, by, 17, 2, CAPE_M)
+    c.rect(7, by, 17, 1, CAPE_H)
+    c.rect(8, by + 2, 3, 2, CAPE_M)
+    c.rect(20, by + 2, 3, 2, CAPE_M)
+    c.rect(14, by, 3, 3, CLASP)
+    c.px(15, by, CLASP_H)
 
     # Stubby yellow feet
     fl_x = 8 - feet_spread
@@ -717,25 +744,24 @@ def _draw_pikachu(mood: PetMood, phase: int, look: int) -> _PixelCanvas:
 
     # Iconic long pointed Pikachu ears with crisp black tips!
     hy = 7 + dy
-    # Left ear (angling gently outward-up)
     el_y = hy - 6 + ear_l
     c.rect(5, el_y, 3, 3, TIP)
     c.rect(6, el_y + 2, 4, 4, Y_M)
     c.rect(8, el_y + 4, 4, 3, Y_M)
     c.px(7, el_y + 3, Y_H)
-    # Right ear (angling gently outward-up)
+
     er_y = hy - 6 + ear_r
     c.rect(23, er_y, 3, 3, TIP)
     c.rect(21, er_y + 2, 4, 4, Y_M)
     c.rect(19, er_y + 4, 4, 3, Y_M)
     c.px(23, er_y + 3, Y_H)
 
-    # Wide chubby Pikachu head (width 20, height 12!)
+    # Wide chubby Pikachu head (width 19, height 12!)
     c.rrect(6, hy, 19, 12, Y_M, cut=2)
     c.rect(9, hy, 13, 2, Y_H)
     c.rect(8, hy + 10, 15, 2, Y_D)
 
-    # Big glossy dark eyes (wide-set & track cursor horizontally via `look`)
+    # Big glossy dark eyes
     lx = 10 + look
     rx = 19 + look
     ey = hy + 5
@@ -760,7 +786,7 @@ def _draw_pikachu(mood: PetMood, phase: int, look: int) -> _PixelCanvas:
         c.rect(rx, ey, 2, 2, EYE)
         c.px(rx, ey, SPARK)
 
-    # Iconic bright red round electric cheek pouches!
+    # Bright red electric cheek pouches
     c.rrect(7, hy + 7, 3, 3, CHEEK, cut=1)
     c.px(8, hy + 7, SPARK_E if cheek_glow else CHEEK_H)
     c.rrect(21, hy + 7, 3, 3, CHEEK, cut=1)

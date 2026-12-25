@@ -976,7 +976,7 @@ class PetWidget(QWidget):
             """
         )
 
-        act_drawer = menu.addAction("展开 / 收起状态面板  (Ctrl+Alt+P)")
+        act_drawer = menu.addAction("展开 / 收起状态面板  (Ctrl+Alt+B)")
         act_drawer.triggered.connect(self.toggle_drawer)
 
         act_pat = menu.addAction("摸摸头")

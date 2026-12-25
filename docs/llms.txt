@@ -18,7 +18,7 @@
 - 32x32 procedural pixel-art Corgi, ISAE-SUPAERO Owl, and Pikachu with pointer-follow eyes, multi-frame idle/working/waiting/done/pat/sleep poses.
 - Per-pet synthesized WAV audio cues (`done`, `waiting`, `milestone`, `pat`) cached in `~/.cache/cross-bro/sounds/`.
 - Daily completion counter & 5m+ long-task milestone celebration stored in `~/.config/cross-bro/stats.json`.
-- Global X11 hotkeys: `Ctrl+Alt+P` (toggle panel + X11 focus), `Ctrl+Alt+O` (in-place pet cycle). Inside panel: `Up`/`Down` (`k`/`j`) select individual session, `Enter`/`Space` jump, `1`/`2`/`3` direct jump, `Esc` dismiss.
+- Global X11 hotkeys: `Ctrl+Alt+B` (toggle panel + X11 focus), `Ctrl+Alt+O` (in-place pet cycle). Inside panel: `Up`/`Down` (`k`/`j`) select individual session, `Enter`/`Space` jump, `1`/`2`/`3` direct jump, `Esc` dismiss.
 
 ## Strict Boundaries
 - Strictly read-only against all harness files; zero client patching and zero harness config writes.

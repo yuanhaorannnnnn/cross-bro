@@ -21,7 +21,7 @@ PETS:     32×32 CORGI / ISAE-SUPAERO OWL / PIKACHU · PER-PET AUDIO
 
 - [Quick start & autostart](docs/guide.md#quick-start) · run locally or install as a `systemd --user` service
 - [How it works](docs/guide.md#how-it-works) · read-only probes, session/window jump, daily stats & long-task milestones
-- [Pets, audio & keyboard flow](docs/guide.md#pets-audio--keyboard-flow) · 32×32 Corgi, ISAE-SUPAERO Owl & Pikachu, per-pet sounds, patting, `Ctrl+Alt+P` + `↑/↓/Enter`
+- [Pets, audio & keyboard flow](docs/guide.md#pets-audio--keyboard-flow) · 32×32 Corgi, ISAE-SUPAERO Owl & Blue-Cape Pikachu, per-pet sounds, patting, `Ctrl+Alt+B` + `↑/↓/Enter`
 - [中文说明](docs/guide.zh-CN.md) · [Agent reference](docs/llms.txt) · [Sister repos: cross>](https://github.com/yuanhaorannnnnn/cross-to) · [cross@](https://github.com/yuanhaorannnnnn/cross-at) · [MIT + NO CLAUDE (MITNC-1.0)](LICENSE)
 
 <p align="center">

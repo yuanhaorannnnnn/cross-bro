@@ -191,7 +191,7 @@ def generate_overview_png(out_path: Path, app: QApplication) -> Path:
 
     p.setPen(QColor("#94A3B8"))
     p.setFont(QFont("Monospace", 8, QFont.Bold))
-    p.drawText(28, 28, "CTRL+ALT+P · KEYBOARD SESSION SWITCHER")
+    p.drawText(28, 28, "CTRL+ALT+B · KEYBOARD SESSION SWITCHER")
     p.drawPixmap(16, 40, d_grab)
 
     right_x = d_grab.width() + 24
