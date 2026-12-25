@@ -164,8 +164,7 @@ class StatusDrawer(QWidget):
         # Pet switcher segmented row
         pet_bar = QHBoxLayout()
         pet_bar.setSpacing(6)
-        for key in ("corgi", "owl"):
-            spec = PETS[key]
+        for key, spec in PETS.items():
             btn = QPushButton(spec.display_name)
             btn.setObjectName("petSwitchBtn")
             btn.setCheckable(True)
@@ -984,8 +983,7 @@ class PetWidget(QWidget):
         act_pat.triggered.connect(self.pet_patted.emit)
 
         pet_menu = menu.addMenu("切换宠物  (Ctrl+Alt+O)")
-        for key in ("corgi", "owl"):
-            spec = PETS[key]
+        for key, spec in PETS.items():
             a = QAction(spec.display_name, pet_menu)
             a.setCheckable(True)
             a.setChecked(self._pet_key == key)

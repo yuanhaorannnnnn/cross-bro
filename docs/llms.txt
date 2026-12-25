@@ -3,7 +3,7 @@
 > Package: 0.2.0 | License: LicenseRef-MITNC-1.0 | Host: Linux X11 | Deps: Python 3.10+, PyQt5, libX11, optional wmctrl, paplay/pw-play/aplay
 
 ## Install & Verify
-- Run locally: `python3 run.py [--pet corgi|owl] [--demo]`
+- Run locally: `python3 run.py [--pet corgi|owl|pikachu] [--demo]`
 - Autostart service: `./scripts/install-systemd.sh [/path/to/python3]` -> `~/.config/systemd/user/cross-bro.service` (`WantedBy=graphical-session.target`)
 - Uninstall service: `./scripts/uninstall-systemd.sh`
 - Tests: `python3 -m unittest discover -s tests -v`
@@ -15,7 +15,7 @@
 - DSH Web: `~/.dsh/storages/session_projcache/sessions/*.json` + `session_auto_resume.json` (top 20 sessions); focuses existing DSH browser window via `wmctrl` (no duplicate tabs), opening `http://127.0.0.1:3080/?codexSession=<sid>` only if no browser window is found.
 
 ## Features (v0.2)
-- 32x32 procedural pixel-art Corgi and ISAE-SUPAERO Owl with pointer-follow eyes, multi-frame idle/working/waiting/done/pat/sleep poses.
+- 32x32 procedural pixel-art Corgi, ISAE-SUPAERO Owl, and Pikachu with pointer-follow eyes, multi-frame idle/working/waiting/done/pat/sleep poses.
 - Per-pet synthesized WAV audio cues (`done`, `waiting`, `milestone`, `pat`) cached in `~/.cache/cross-bro/sounds/`.
 - Daily completion counter & 5m+ long-task milestone celebration stored in `~/.config/cross-bro/stats.json`.
 - Global X11 hotkeys: `Ctrl+Alt+P` (toggle panel + X11 focus), `Ctrl+Alt+O` (in-place pet cycle). Inside panel: `Up`/`Down` (`k`/`j`) select individual session, `Enter`/`Space` jump, `1`/`2`/`3` direct jump, `Esc` dismiss.

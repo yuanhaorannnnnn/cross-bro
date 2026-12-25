@@ -192,8 +192,8 @@ class CrossBroController(QObject):
         a_show = menu.addAction("显示 / 隐藏宠物")
         a_show.triggered.connect(self.toggle_visibility)
         menu.addSeparator()
-        for key in ("corgi", "owl"):
-            a = menu.addAction(f"切换宠物：{PETS[key].display_name}")
+        for key, spec in PETS.items():
+            a = menu.addAction(f"切换宠物：{spec.display_name}")
             a.triggered.connect(lambda _c=False, k=key: self.switch_pet(k))
         menu.addSeparator()
         a_sound = QAction("宠物提示音", menu)
@@ -250,7 +250,7 @@ class CrossBroController(QObject):
             self._pet.raise_()
 
     def cycle_pet(self) -> None:
-        order = ["corgi", "owl"]
+        order = list(PETS.keys())
         idx = (order.index(self._pet.pet_key) + 1) % len(order) if self._pet.pet_key in order else 0
         self.switch_pet(order[idx])
         if not self._pet.isVisible():
@@ -502,7 +502,7 @@ def render_preview_sheet(out_dir: Path) -> list[Path]:
     ]
     from PyQt5.QtGui import QColor, QFont, QPainter, QPixmap
 
-    for pet_key in ("corgi", "owl"):
+    for pet_key in PETS:
         sheet = QPixmap(244 * len(states) + 40, 248)
         sheet.fill(QColor("#11151E"))
         painter = QPainter(sheet)

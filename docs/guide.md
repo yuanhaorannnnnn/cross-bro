@@ -17,7 +17,7 @@ python3 run.py
 ```
 
 CLI flags:
-- `--pet corgi|owl`: choose initial pet character
+- `--pet corgi|owl|pikachu`: choose initial pet character
 - `--demo`: start in demo simulation mode
 - `--screenshot <dir>`: render offscreen preview PNGs and exit
 
@@ -59,7 +59,7 @@ CrossBro polls every 2.5s off the UI thread using strictly read-only local reads
 ## Pets, audio & keyboard flow
 
 ### 32×32 pixel pets & interactions
-- **Corgi (柯基)** and **ISAE-SUPAERO Owl (*La Chouette*)** rendered on crisp 32×32 pixel grids (`96×96` on screen) with multi-frame `idle`, `working`, `waiting`, `done`, `pat`, and `sleep` animations.
+- **Corgi (柯基)**, **ISAE-SUPAERO Owl (*La Chouette*)**, and **Pikachu (皮卡丘)** rendered on crisp 32×32 pixel grids (`96×96` on screen) with multi-frame `idle`, `working`, `waiting`, `done`, `pat`, and `sleep` animations.
 - Eyes glance smoothly left/right toward your mouse cursor when hovering nearby.
 - **Double-click** the pet (or right-click → `摸摸头`) to pat it: floating pixel hearts, happy squint, rotating quips with today's completed count, and a gentle pet chirp/coo.
 
@@ -67,11 +67,12 @@ CrossBro polls every 2.5s off the UI thread using strictly read-only local reads
 CrossBro synthesizes lightweight WAV cues locally (zero external audio dependencies, cached under `~/.cache/cross-bro/sounds/`) so it can serve as your single audio outlet across all three harnesses:
 - **Corgi**: warm puppy yip-chirp (`done` double-yip, `waiting` rising yip, `milestone` triple-yip + collar bell, `pat` soft chirp).
 - **ISAE-SUPAERO Owl**: mellow woody owl hoot (`done` "hoo — hoooo", `waiting` alert double-hoot, `milestone` hoot + chime, `pat` soft coo).
+- **Pikachu**: cheerful electric chirp (`done` "pika-pi!", `waiting` rising double-chirp, `milestone` triad + electric sparkle, `pat` soft squeak).
 - Toggle mute or test sound anytime from the right-click or tray menu.
 
 ### Global hotkeys (X11 via `libX11`)
 - **`Ctrl + Alt + P`**: toggle the 3-harness panel (raises CrossBro, acquires X11 focus, highlights the most urgent session)
-- **`Ctrl + Alt + O`**: switch pet in place (`Corgi` ↔ `ISAE-SUPAERO Owl`) without opening the panel
+- **`Ctrl + Alt + O`**: switch pet in place (`Corgi` → `ISAE-SUPAERO Owl` → `Pikachu`) without opening the panel
 
 ### Panel keyboard navigation
 - **`↑` / `↓`** (or `k` / `j`): move selection across individual sessions

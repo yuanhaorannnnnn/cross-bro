@@ -67,7 +67,7 @@ class TestCrossBroV2(unittest.TestCase):
 
     def test_sound_synthesis_creates_valid_wavs(self) -> None:
         player = SoundPlayer(enabled=False)
-        for pet in ("corgi", "owl"):
+        for pet in ("corgi", "owl", "pikachu"):
             for kind in ("done", "waiting", "milestone", "pat"):
                 wav = player.ensure_wav(pet, kind)
                 self.assertTrue(wav.exists())

@@ -32,13 +32,24 @@ PETS: dict[str, PetSpec] = {
     ),
     "owl": PetSpec(
         key="owl",
-        display_name="SUPAERO 猫头鹰",
+        display_name="猫头鹰",
         subtitle="ISAE-SUPAERO La Chouette",
         quips=(
             "Hoo~ 飞行日志：今日已完成 {today} 次航程。",
             "护目镜擦亮，三端航线全部在雷达内。",
             "静音巡航中，等你确认时我会轻声叫你。",
             "Toulouse 塔台汇报：摸头手感极佳！",
+        ),
+    ),
+    "pikachu": PetSpec(
+        key="pikachu",
+        display_name="皮卡丘",
+        subtitle="Pokémon 电力小搭子",
+        quips=(
+            "皮卡皮！今天已经充满电搞定 {today} 轮啦~",
+            "十万伏特待命中，三个端我都帮你盯着！",
+            "皮卡~ 摸摸脸颊小心被静电电到哦！",
+            "皮卡丘！有任务完成我立刻放电叫你！",
         ),
     ),
 }
@@ -554,11 +565,227 @@ def _draw_owl(mood: PetMood, phase: int, look: int) -> _PixelCanvas:
     return c
 
 
+# ---------------------------------------------------------------------------
+# 32x32 Chunky Chibi Pikachu (matching the exact v0.1/v0.2 chibi proportions)
+# ---------------------------------------------------------------------------
+def _draw_pikachu(mood: PetMood, phase: int, look: int) -> _PixelCanvas:
+    c = _PixelCanvas(32, 32)
+    OUT = "#221910"
+    Y_D = "#D8A117"
+    Y_M = "#F9D030"
+    Y_H = "#FFEA78"
+    TIP = "#1B1715"
+    BROWN = "#8C5223"
+    CHEEK = "#EE3E3E"
+    CHEEK_H = "#FF7E7E"
+    SPARK_E = "#FFF6A8"
+    MOUTH = "#E8657A"
+    EYE = "#191412"
+    SPARK = "#FFFFFF"
+
+    # Sleep / offline: cozy curled yellow loaf with black-tipped ears & lightning tail
+    if mood in (PetMood.SLEEP, PetMood.OFFLINE):
+        breath = 1 if (mood == PetMood.SLEEP and phase in (2, 3)) else 0
+        by = 12 + breath
+        # Lightning bolt tail tucked on right
+        c.rect(24, by + 11, 2, 2, BROWN)
+        c.rect(25, by + 8, 3, 4, Y_M)
+        c.rect(27, by + 6, 3, 4, Y_M)
+        c.rect(28, by + 6, 2, 2, Y_H)
+        # Curled plump body
+        c.rrect(5, by + 6, 20, 11, Y_M, cut=2)
+        c.rect(7, by + 6, 16, 2, Y_H)
+        c.rect(6, by + 15, 18, 2, Y_D)
+        # Subtle brown back stripe
+        c.rect(6, by + 12, 3, 2, BROWN)
+        # Relaxed long black-tipped ears resting back
+        c.rrect(4, by - 1, 6, 5, Y_M, cut=1)
+        c.rect(4, by - 1, 3, 2, TIP)
+        c.rrect(20, by - 1, 6, 5, Y_M, cut=1)
+        c.rect(23, by - 1, 3, 2, TIP)
+        # Wide chubby head
+        c.rrect(6, by + 2, 19, 11, Y_M, cut=2)
+        c.rect(9, by + 2, 13, 2, Y_H)
+        # Peaceful closed eyes
+        c.rect(9, by + 8, 4, 1, EYE)
+        c.rect(18, by + 8, 4, 1, EYE)
+        # Rosy red electric cheeks
+        c.rrect(7, by + 9, 3, 3, CHEEK, cut=1)
+        c.rrect(21, by + 9, 3, 3, CHEEK, cut=1)
+        # Tiny nose
+        c.rect(15, by + 9, 1, 1, EYE)
+        c.outline(OUT)
+        return c
+
+    dy = 0
+    ear_l = 0
+    ear_r = 0
+    tail_dy = 0
+    paw_up = False
+    feet_spread = 0
+    eyes_mode = "open"
+    mouth_open = False
+    cheek_glow = False
+
+    if mood == PetMood.IDLE:
+        if phase == 1:
+            tail_dy = -1
+        elif phase == 2:
+            dy = 1
+            ear_r = 1
+        elif phase == 3:
+            eyes_mode = "blink"
+        elif phase == 4:
+            ear_l = -1
+            tail_dy = -1
+    elif mood == PetMood.WORKING:
+        cheek_glow = (phase % 2 == 0)
+        mouth_open = True
+        feet_spread = 1
+        if phase % 4 == 0:
+            dy = -1
+            tail_dy = -1
+        elif phase % 4 == 1:
+            ear_l = 1
+        elif phase % 4 == 2:
+            dy = -1
+            tail_dy = 1
+        else:
+            ear_r = 1
+    elif mood == PetMood.WAITING:
+        eyes_mode = "wide"
+        cheek_glow = (phase % 2 == 0)
+        paw_up = True
+        feet_spread = 1
+        if phase % 2 == 0:
+            dy = -2
+            ear_l = -1
+            ear_r = -1
+            tail_dy = -1
+        else:
+            tail_dy = 1
+    elif mood == PetMood.DONE:
+        eyes_mode = "happy"
+        mouth_open = True
+        cheek_glow = True
+        paw_up = True
+        feet_spread = 2
+        if phase % 2 == 0:
+            dy = -2
+            tail_dy = -2
+        else:
+            tail_dy = 1
+    elif mood == PetMood.PAT:
+        eyes_mode = "happy"
+        mouth_open = True
+        dy = 1 if (phase % 2 == 0) else 0
+        ear_l = 2
+        ear_r = 2
+        tail_dy = -2 if (phase % 2 == 0) else 1
+
+    # Iconic zigzag lightning-bolt tail on right (behind body)
+    ty = 18 + dy + tail_dy
+    c.rect(23, ty + 5, 3, 2, BROWN)
+    c.rect(25, ty + 2, 3, 4, Y_M)
+    c.rect(27, ty - 2, 4, 5, Y_M)
+    c.rect(28, ty - 2, 2, 2, Y_H)
+    c.px(27, ty + 2, Y_D)
+
+    # Plump chunky Pikachu torso (exact v0.1 chibi height/width ratio!)
+    by = 18 + dy
+    c.rrect(7, by, 17, 10, Y_M, cut=2)
+    c.rect(8, by + 8, 15, 2, Y_D)
+    # Subtle brown side back-stripe hint
+    c.rect(7, by + 4, 2, 2, BROWN)
+    c.rect(7, by + 7, 2, 1, BROWN)
+
+    # Cute front paws (tucked on tummy or raised happily)
+    if paw_up:
+        c.rrect(5, by + 1, 3, 3, Y_M, cut=1)
+        c.rrect(23, by + 1, 3, 3, Y_M, cut=1)
+    else:
+        c.rect(10, by + 3, 2, 3, Y_D)
+        c.rect(19, by + 3, 2, 3, Y_D)
+
+    # Stubby yellow feet
+    fl_x = 8 - feet_spread
+    fr_x = 19 + feet_spread
+    c.rrect(fl_x, by + 9, 4, 3, Y_M, cut=1)
+    c.rect(fl_x + 1, by + 11, 2, 1, Y_D)
+    c.rrect(fr_x, by + 9, 4, 3, Y_M, cut=1)
+    c.rect(fr_x + 1, by + 11, 2, 1, Y_D)
+
+    # Iconic long pointed Pikachu ears with crisp black tips!
+    hy = 7 + dy
+    # Left ear (angling gently outward-up)
+    el_y = hy - 6 + ear_l
+    c.rect(5, el_y, 3, 3, TIP)
+    c.rect(6, el_y + 2, 4, 4, Y_M)
+    c.rect(8, el_y + 4, 4, 3, Y_M)
+    c.px(7, el_y + 3, Y_H)
+    # Right ear (angling gently outward-up)
+    er_y = hy - 6 + ear_r
+    c.rect(23, er_y, 3, 3, TIP)
+    c.rect(21, er_y + 2, 4, 4, Y_M)
+    c.rect(19, er_y + 4, 4, 3, Y_M)
+    c.px(23, er_y + 3, Y_H)
+
+    # Wide chubby Pikachu head (width 20, height 12!)
+    c.rrect(6, hy, 19, 12, Y_M, cut=2)
+    c.rect(9, hy, 13, 2, Y_H)
+    c.rect(8, hy + 10, 15, 2, Y_D)
+
+    # Big glossy dark eyes (wide-set & track cursor horizontally via `look`)
+    lx = 10 + look
+    rx = 19 + look
+    ey = hy + 5
+    if eyes_mode == "blink":
+        c.rect(lx - 1, ey + 1, 3, 1, EYE)
+        c.rect(rx, ey + 1, 3, 1, EYE)
+    elif eyes_mode == "happy":
+        c.px(lx - 1, ey + 1, EYE)
+        c.rect(lx, ey, 2, 1, EYE)
+        c.px(lx + 2, ey + 1, EYE)
+        c.px(rx - 1, ey + 1, EYE)
+        c.rect(rx, ey, 2, 1, EYE)
+        c.px(rx + 2, ey + 1, EYE)
+    elif eyes_mode == "wide":
+        c.rect(lx, ey - 1, 2, 3, EYE)
+        c.px(lx, ey - 1, SPARK)
+        c.rect(rx, ey - 1, 2, 3, EYE)
+        c.px(rx, ey - 1, SPARK)
+    else:
+        c.rect(lx, ey, 2, 2, EYE)
+        c.px(lx, ey, SPARK)
+        c.rect(rx, ey, 2, 2, EYE)
+        c.px(rx, ey, SPARK)
+
+    # Iconic bright red round electric cheek pouches!
+    c.rrect(7, hy + 7, 3, 3, CHEEK, cut=1)
+    c.px(8, hy + 7, SPARK_E if cheek_glow else CHEEK_H)
+    c.rrect(21, hy + 7, 3, 3, CHEEK, cut=1)
+    c.px(22, hy + 7, SPARK_E if cheek_glow else CHEEK_H)
+
+    # Tiny cute nose & happy mouth
+    nx = 15 + look
+    c.px(nx, hy + 7, EYE)
+    if mouth_open:
+        c.rect(nx - 1, hy + 8, 3, 2, MOUTH)
+    else:
+        c.px(nx - 1, hy + 8, EYE)
+        c.px(nx + 1, hy + 8, EYE)
+
+    c.outline(OUT)
+    return c
+
+
 @lru_cache(maxsize=256)
 def _cached_frame(pet_key: str, mood_val: str, phase: int, look: int, scale: int) -> QPixmap:
     mood = PetMood(mood_val)
     if pet_key == "owl":
         canvas = _draw_owl(mood, phase, look)
+    elif pet_key == "pikachu":
+        canvas = _draw_pikachu(mood, phase, look)
     else:
         canvas = _draw_corgi(mood, phase, look)
     return canvas.to_pixmap(scale=scale, dimmed=(mood == PetMood.OFFLINE))

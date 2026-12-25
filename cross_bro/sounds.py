@@ -62,7 +62,38 @@ def _silence(dur: float) -> list[float]:
 
 
 def _synth_sound(pet_key: str, kind: str) -> list[float]:
-    """Synthesize distinctive gentle Corgi (yip/bark-chirp) vs Owl (woody hoot) sounds."""
+    """Synthesize distinctive gentle Corgi (yip), Owl (woody hoot), and Pikachu (electric chirp) sounds."""
+    if pet_key == "pikachu":
+        # Bright, bubbly, cheerful "pika-pi!" electric chirp
+        pika_harm = ((1.0, 1.0), (2.0, 0.30), (3.0, 0.14))
+        if kind == "waiting":
+            # Curious upward "pi-ka?" electric chirp
+            return (
+                _render_chirp(0.075, 760, 1080, amp=0.22, harmonics=pika_harm)
+                + _silence(0.04)
+                + _render_chirp(0.11, 920, 1460, amp=0.24, harmonics=pika_harm, vibrato_hz=18.0, vibrato_depth=0.02)
+            )
+        if kind == "milestone":
+            # Celebratory "pi-ka-pi!" triad + sparkling electric chime
+            return (
+                _render_chirp(0.07, 820, 1140, amp=0.22, harmonics=pika_harm)
+                + _silence(0.035)
+                + _render_chirp(0.07, 980, 1320, amp=0.23, harmonics=pika_harm)
+                + _silence(0.035)
+                + _render_chirp(0.12, 1180, 1580, amp=0.23, harmonics=pika_harm, vibrato_hz=16.0, vibrato_depth=0.02)
+                + _silence(0.03)
+                + _render_chirp(0.16, 1760, 1975, amp=0.12, harmonics=((1.0, 1.0), (2.0, 0.2)))
+            )
+        if kind == "pat":
+            # Cute happy high chirp-squeak
+            return _render_chirp(0.10, 940, 1380, amp=0.19, harmonics=pika_harm, vibrato_hz=20.0, vibrato_depth=0.025)
+        # Default "done": cheerful two-beat "pika-pi!"
+        return (
+            _render_chirp(0.075, 840, 1180, amp=0.22, harmonics=pika_harm)
+            + _silence(0.045)
+            + _render_chirp(0.11, 1040, 1480, amp=0.23, harmonics=pika_harm, vibrato_hz=15.0, vibrato_depth=0.018)
+        )
+
     if pet_key == "owl":
         # Mellow hollow woody owl hoot ("hoo - hoooo")
         owl_harm = ((1.0, 1.0), (2.0, 0.16), (3.0, 0.04))
@@ -141,7 +172,7 @@ class SoundPlayer:
         return None
 
     def ensure_wav(self, pet_key: str, kind: str) -> Path:
-        safe_pet = "owl" if pet_key == "owl" else "corgi"
+        safe_pet = pet_key if pet_key in ("corgi", "owl", "pikachu") else "corgi"
         safe_kind = kind if kind in ("done", "waiting", "milestone", "pat") else "done"
         path = CACHE_DIR / f"{safe_pet}_{safe_kind}.wav"
         if not path.exists():
