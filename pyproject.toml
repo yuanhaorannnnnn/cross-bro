@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cross-bro"
+version = "0.1.0"
+description = "Floating Linux X11 desktop companion monitoring Codex Desktop, Antigravity Desktop, and DSH Web."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = ["PyQt5>=5.15"]
+
+[project.scripts]
+cross-bro = "cross_bro.app:main"
+
+[tool.setuptools.packages.find]
+include = ["cross_bro*"]
